@@ -47,13 +47,25 @@ Future<SignedRelease?> verifySignedRelease(List<int> manifestJson) async {
       signature: Signature(base64.decode(doc['ed25519'] as String),
           publicKey: SimplePublicKey(base64.decode(kEd25519Pub), type: KeyPairType.ed25519)),
     );
-    if (!edOk) return null;
+    if (!edOk) {
+      debugPrint('Güncelleme imzası: Ed25519 tutmadı');
+      return null;
+    }
     final oqs = Oqs.i;
-    if (!oqs.verify(kMlDsa, msg, base64.decode(doc['mldsa65'] as String), base64.decode(kMldsa65Pub))) return null;
-    if (!oqs.verify(kSlhDsa, msg, base64.decode(doc['slhdsa'] as String), base64.decode(kSlhdsaPub))) return null;
+    if (!oqs.verify(kMlDsa, msg, base64.decode(doc['mldsa65'] as String), base64.decode(kMldsa65Pub))) {
+      debugPrint('Güncelleme imzası: ML-DSA-65 tutmadı');
+      return null;
+    }
+    if (!oqs.verify(kSlhDsa, msg, base64.decode(doc['slhdsa'] as String), base64.decode(kSlhdsaPub))) {
+      debugPrint('Güncelleme imzası: SLH-DSA tutmadı');
+      return null;
+    }
 
     final b = jsonDecode(utf8.decode(body)) as Map;
-    if (b['uygulama'] != 'pusula-kopru') return null;
+    if (b['uygulama'] != 'pusula-kopru') {
+      debugPrint('Güncelleme imzası: başka uygulamanın listesi');
+      return null;
+    }
     final files = <String, (int, String)>{};
     for (final e in (b['dosyalar'] as Map).entries) {
       final v = e.value as Map;
