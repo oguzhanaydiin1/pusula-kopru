@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:cryptography/cryptography.dart' show Sha256;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pusula_kopru/core/crypto.dart';
 import 'package:pusula_kopru/core/pq.dart';
@@ -36,6 +37,25 @@ void main() {
         expect(Oqs.i.verify(alg, msg, sig, pk), isTrue, reason: alg);
         expect(Oqs.i.verify(alg, utf8.encode('pusula-kopr0'), sig, pk), isFalse, reason: alg);
       }
+    });
+
+    // Windows (MSVC), Android (clang/ARM) ve CI imzalayıcı (Linux) aynı sonucu vermeli:
+    // bu değerler Linux'ta üretildi (test/fixtures/kem_linux.json).
+    test('platformlar arası: ML-KEM-1024 tohumlu anahtar ve kapsülleme Linux ile aynı', () async {
+      final f = jsonDecode(File('test/fixtures/kem_linux.json').readAsStringSync()) as Map<String, dynamic>;
+      final m = f['mlkem'] as Map<String, dynamic>;
+      final (pk, ct, ss) = Oqs.i.kemDerandForTest(kMlKem, base64.decode(m['kpSeed']), base64.decode(m['encSeed']));
+      String hex(List<int> b) => b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
+      expect(hex((await Sha256().hash(pk)).bytes), m['pkSha256']);
+      expect(hex((await Sha256().hash(ct)).bytes), m['ctSha256']);
+      expect(base64.encode(ss), m['ss']);
+    });
+
+    test('platformlar arası: Linux\'ta kapsüllenen HQC-5 burada açılır', () {
+      final f = jsonDecode(File('test/fixtures/kem_linux.json').readAsStringSync()) as Map<String, dynamic>;
+      final h = f['hqc'] as Map<String, dynamic>;
+      final ss = Oqs.i.kemDecaps(kHqc, base64.decode(h['ct']), base64.decode(h['sk']));
+      expect(base64.encode(ss), h['ss']);
     });
   }, skip: skip);
 
@@ -100,7 +120,7 @@ void main() {
   }, skip: skip);
 
   group('güncelleme imzası', () {
-    test('gerçek anahtarlarla imzalı örnek doğrulanır', () async {
+    test('platformlar arası: Linux\'ta (CI) üç imzayla imzalanan örnek burada doğrulanır', () async {
       final raw = File('test/fixtures/imzalar_ornek.json').readAsBytesSync();
       final r = await verifySignedRelease(raw);
       expect(r, isNotNull);

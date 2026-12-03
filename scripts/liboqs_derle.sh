@@ -42,6 +42,11 @@ case "$target" in
     cp -L "$work/b-linux/lib/liboqs.so" "$out/liboqs.so"
     ;;
   windows)
+    # MSVC __BYTE_ORDER__ makrolarını tanımlamaz. liboqs 0.16.0'daki SLH-DSA kodu (slh_dsa_c/plat_local.h)
+    # "#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__" ile bakıyor; tanımsız ikisi de 0 sayılınca Windows'u
+    # big-endian sanıp standart dışı imza üretiyor/doğruluyor. Doğru değerleri biz veriyoruz.
+    # (test/pq_test.dart'taki platformlar arası testler bunu denetler.)
+    export CFLAGS="-D__ORDER_LITTLE_ENDIAN__=1234 -D__ORDER_BIG_ENDIAN__=4321 -D__BYTE_ORDER__=1234"
     cmake -S "$work" -B "$work/b-win" -A x64 "${common[@]}" >/dev/null
     cmake --build "$work/b-win" --config Release --parallel >/dev/null
     dll="$(find "$work/b-win" -iname 'oqs.dll' | head -n 1)"

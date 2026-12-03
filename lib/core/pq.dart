@@ -62,6 +62,10 @@ typedef _Kp = Int32 Function(Pointer<Void>, Pointer<Uint8>, Pointer<Uint8>);
 typedef _KpD = int Function(Pointer<Void>, Pointer<Uint8>, Pointer<Uint8>);
 typedef _Enc = Int32 Function(Pointer<Void>, Pointer<Uint8>, Pointer<Uint8>, Pointer<Uint8>);
 typedef _EncD = int Function(Pointer<Void>, Pointer<Uint8>, Pointer<Uint8>, Pointer<Uint8>);
+typedef _KpDr = Int32 Function(Pointer<Void>, Pointer<Uint8>, Pointer<Uint8>, Pointer<Uint8>);
+typedef _KpDrD = int Function(Pointer<Void>, Pointer<Uint8>, Pointer<Uint8>, Pointer<Uint8>);
+typedef _EncDr = Int32 Function(Pointer<Void>, Pointer<Uint8>, Pointer<Uint8>, Pointer<Uint8>, Pointer<Uint8>);
+typedef _EncDrD = int Function(Pointer<Void>, Pointer<Uint8>, Pointer<Uint8>, Pointer<Uint8>, Pointer<Uint8>);
 typedef _Ver = Int32 Function(Pointer<Void>, Pointer<Uint8>, Size, Pointer<Uint8>, Size, Pointer<Uint8>);
 typedef _VerD = int Function(Pointer<Void>, Pointer<Uint8>, int, Pointer<Uint8>, int, Pointer<Uint8>);
 typedef _Sign = Int32 Function(Pointer<Void>, Pointer<Uint8>, Pointer<Size>, Pointer<Uint8>, Size, Pointer<Uint8>);
@@ -83,6 +87,8 @@ class Oqs {
         _kemKeypair = l.lookupFunction<_Kp, _KpD>('OQS_KEM_keypair'),
         _kemEncaps = l.lookupFunction<_Enc, _EncD>('OQS_KEM_encaps'),
         _kemDecaps = l.lookupFunction<_Enc, _EncD>('OQS_KEM_decaps'),
+        _kemKeypairDr = l.lookupFunction<_KpDr, _KpDrD>('OQS_KEM_keypair_derand'),
+        _kemEncapsDr = l.lookupFunction<_EncDr, _EncDrD>('OQS_KEM_encaps_derand'),
         _sigNew = l.lookupFunction<_NewN, _NewN>('OQS_SIG_new'),
         _sigFree = l.lookupFunction<_FreeN, _FreeD>('OQS_SIG_free'),
         _sigKeypair = l.lookupFunction<_Kp, _KpD>('OQS_SIG_keypair'),
@@ -96,6 +102,8 @@ class Oqs {
   final _KpD _kemKeypair;
   final _EncD _kemEncaps;
   final _EncD _kemDecaps;
+  final _KpDrD _kemKeypairDr;
+  final _EncDrD _kemEncapsDr;
   final Pointer<Void> Function(Pointer<Utf8>) _sigNew;
   final _FreeD _sigFree;
   final _KpD _sigKeypair;
@@ -234,6 +242,29 @@ class Oqs {
       calloc.free(sig);
       calloc.free(pk);
       _sigFree(s);
+    }
+  }
+
+  /// Yalnız testler için: tohumdan belirlenen anahtar ve kapsülleme (platformlar arası karşılaştırma).
+  (Uint8List, Uint8List, Uint8List) kemDerandForTest(String alg, List<int> keypairSeed, List<int> encapsSeed) {
+    final k = _kem(alg);
+    final info = k.cast<_OqsKem>().ref;
+    final pk = calloc<Uint8>(info.lengthPublicKey), sk = calloc<Uint8>(info.lengthSecretKey);
+    final ct = calloc<Uint8>(info.lengthCiphertext), ss = calloc<Uint8>(info.lengthSharedSecret);
+    final s1 = _alloc(keypairSeed), s2 = _alloc(encapsSeed);
+    try {
+      if (_kemKeypairDr(k, pk, sk, s1) != 0) throw StateError('$alg tohumlu anahtar üretilemedi');
+      if (_kemEncapsDr(k, ct, ss, pk, s2) != 0) throw StateError('$alg tohumlu kapsülleme başarısız');
+      return (
+        _copy(pk, info.lengthPublicKey),
+        _copy(ct, info.lengthCiphertext),
+        _copy(ss, info.lengthSharedSecret),
+      );
+    } finally {
+      for (final p in [pk, sk, ct, ss, s1, s2]) {
+        calloc.free(p);
+      }
+      _kemFree(k);
     }
   }
 
