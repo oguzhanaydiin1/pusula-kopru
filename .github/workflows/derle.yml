@@ -179,6 +179,12 @@ jobs:
       - name: Yeniden adlandır
         run: cp build/app/outputs/flutter-apk/app-release.apk Pusula-Kopru-Android.apk
 
+      - name: APK'da liboqs var mı
+        run: |
+          n=$(unzip -l Pusula-Kopru-Android.apk | grep -c 'lib/.*/liboqs.so' || true)
+          unzip -l Pusula-Kopru-Android.apk | grep 'liboqs.so' || true
+          if [ "$n" -lt 3 ]; then echo "::error title=liboqs::APK'da liboqs.so eksik ($n/3)"; exit 1; fi
+
       - uses: actions/upload-artifact@v4
         with:
           name: Pusula-Kopru-Android
