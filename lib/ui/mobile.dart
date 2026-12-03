@@ -240,7 +240,7 @@ class _HomeTab extends StatelessWidget {
                 contentPadding: EdgeInsets.zero,
                 leading: IconBox(peerIcon(p), color: p.id == k.selected?.id ? OA.amber : OA.muted),
                 title: Text(p.name, style: oaBody(15, weight: FontWeight.w600)),
-                subtitle: Text(peerStatus(p), style: oaBody(13, color: p.online ? OA.green : OA.muted)),
+                subtitle: Text(peerStatus(p), style: oaBody(13, color: peerStatusColor(p))),
                 onTap: () {
                   k.selectedPeer = p;
                   Navigator.pop(ctx);
@@ -351,8 +351,8 @@ class _HomeTab extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: oaDisplay(17)),
               SizedBox(height: 2),
-              Text(p.online ? (k.viaRelay(p) ? L('Bağlı · internet üzerinden') : L('Bağlı · aynı Wi-Fi')) : peerStatus(p),
-                  style: oaBody(13, color: p.online ? OA.green : OA.muted, weight: FontWeight.w600)),
+              Text(p.online && p.linkProblem == null ? (k.viaRelay(p) ? L('Bağlı · internet üzerinden') : L('Bağlı · aynı Wi-Fi')) : peerStatus(p),
+                  style: oaBody(13, color: peerStatusColor(p), weight: FontWeight.w600)),
             ]),
           ),
           Icon(Icons.expand_more, color: OA.muted),
@@ -775,7 +775,7 @@ class _SettingsTabState extends State<_SettingsTab> with WidgetsBindingObserver 
               contentPadding: EdgeInsets.zero,
               leading: IconBox(peerIcon(p), color: OA.text2),
               title: Text(p.name, style: oaBody(15, weight: FontWeight.w600)),
-              subtitle: Text(peerStatus(p), style: oaBody(13, color: p.online ? OA.green : OA.muted)),
+              subtitle: Text(peerStatus(p), style: oaBody(13, color: peerStatusColor(p))),
               trailing: TextButton(
                 onPressed: () async {
                   if (await confirmUnpair(context, p)) await k.unpair(p);

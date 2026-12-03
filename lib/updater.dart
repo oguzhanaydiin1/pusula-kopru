@@ -1,8 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+
+import 'core/pq.dart';
+import 'update_keys.dart';
 
 /// Bulunan yeni sürüm: üst çubuktaki "Güncelle" düğmesi ve Ayarlar bunu izler.
 final updateAvailable = ValueNotifier<UpdateInfo?>(null);
@@ -11,12 +15,58 @@ final updateAvailable = ValueNotifier<UpdateInfo?>(null);
 const appVersion = String.fromEnvironment('APP_VERSION', defaultValue: '0.0.0');
 
 class UpdateInfo {
-  const UpdateInfo(this.version, this.assetUrl, this.assetName, this.pageUrl);
+  const UpdateInfo(this.version, this.assetUrl, this.assetName, this.pageUrl, {this.signaturesUrl});
   final String version;
   final String assetUrl;
   final String assetName;
   final String pageUrl;
+
+  /// Pusula-Kopru-Imzalar.json (üç imzalı dosya listesi). Yoksa otomatik kurulmaz.
+  final String? signaturesUrl;
 }
+
+const kSignaturesAsset = 'Pusula-Kopru-Imzalar.json';
+
+/// Doğrulanmış sürüm bilgisi: hangi dosyanın boyu ve SHA-512 özeti ne olmalı.
+class SignedRelease {
+  SignedRelease(this.version, this.files);
+  final String version;
+  final Map<String, (int, String)> files; // ad → (boyut, sha512 hex)
+}
+
+/// Üç imzanın da (Ed25519 + ML-DSA-65 + SLH-DSA) gömülü açık anahtarlarla tuttuğunu denetler.
+/// Biri bile tutmazsa null.
+Future<SignedRelease?> verifySignedRelease(List<int> manifestJson) async {
+  try {
+    final doc = jsonDecode(utf8.decode(manifestJson)) as Map;
+    final body = base64.decode(doc['govde'] as String);
+    final msg = <int>[...utf8.encode('pusula-kopru guncelleme v1\n'), ...body];
+
+    final edOk = await Ed25519().verify(
+      msg,
+      signature: Signature(base64.decode(doc['ed25519'] as String),
+          publicKey: SimplePublicKey(base64.decode(kEd25519Pub), type: KeyPairType.ed25519)),
+    );
+    if (!edOk) return null;
+    final oqs = Oqs.i;
+    if (!oqs.verify(kMlDsa, msg, base64.decode(doc['mldsa65'] as String), base64.decode(kMldsa65Pub))) return null;
+    if (!oqs.verify(kSlhDsa, msg, base64.decode(doc['slhdsa'] as String), base64.decode(kSlhdsaPub))) return null;
+
+    final b = jsonDecode(utf8.decode(body)) as Map;
+    if (b['uygulama'] != 'pusula-kopru') return null;
+    final files = <String, (int, String)>{};
+    for (final e in (b['dosyalar'] as Map).entries) {
+      final v = e.value as Map;
+      files[e.key.toString()] = ((v['boyut'] as num).toInt(), v['sha512'].toString().toLowerCase());
+    }
+    return SignedRelease(b['surum'].toString(), files);
+  } catch (e) {
+    debugPrint('Güncelleme imzası okunamadı: $e');
+    return null;
+  }
+}
+
+String _hex(List<int> b) => b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
 
 /// GitHub'daki pusula-kopru sürümlerine bakar.
 class Updater {
@@ -49,10 +99,16 @@ class Updater {
         if (rel['draft'] == true) continue;
         final tag = rel['tag_name']?.toString() ?? '';
         if (!isNewer(tag, appVersion)) return null;
-        for (final a in (rel['assets'] as List? ?? const []).whereType<Map>()) {
+        final assets = (rel['assets'] as List? ?? const []).whereType<Map>().toList();
+        String? sigUrl;
+        for (final a in assets) {
+          if (a['name'] == kSignaturesAsset) sigUrl = a['browser_download_url'].toString();
+        }
+        for (final a in assets) {
           if (a['name'] == wanted) {
             final u = UpdateInfo(tag.replaceFirst(RegExp(r'^v'), ''), a['browser_download_url'].toString(), wanted,
-                rel['html_url']?.toString() ?? '');
+                rel['html_url']?.toString() ?? '',
+                signaturesUrl: sigUrl);
             updateAvailable.value = u;
             return u;
           }
@@ -63,28 +119,53 @@ class Updater {
   }
 }
 
-/// Windows: kurulum dosyasını indirir ve sessizce kurar (uygulama kapanıp yenisi açılır).
-Future<bool> downloadAndInstall(UpdateInfo u, void Function(double) onProgress) async {
+/// Güncelleme sonucu: kuruldu | indirilemedi | imza (doğrulanamadı: kurulmadı)
+enum InstallResult { started, downloadFailed, badSignature }
+
+/// Windows: kurulum dosyasını indirir, üç imzayı ve dosyanın özetini doğrular, ancak o zaman kurar
+/// (uygulama kapanıp yenisi açılır). İmza tutmazsa dosya silinir ve hiçbir şey kurulmaz.
+Future<InstallResult> downloadAndInstall(UpdateInfo u, void Function(double) onProgress) async {
   final client = http.Client();
+  File? f;
   try {
+    final sigUrl = u.signaturesUrl;
+    if (sigUrl == null) return InstallResult.badSignature;
+    final sr = await client.get(Uri.parse(sigUrl), headers: {'User-Agent': 'PusulaKopru/$appVersion'}).timeout(const Duration(seconds: 30));
+    if (sr.statusCode != 200) return InstallResult.downloadFailed;
+    final signed = await verifySignedRelease(sr.bodyBytes);
+    // İmzalı sürüm numarası, sunulan sürümle aynı ve kurulu olandan yeni olmalı (eski imzalı sürüme geri döndürülemez)
+    if (signed == null || signed.version != u.version || !Updater.isNewer(signed.version, appVersion)) {
+      return InstallResult.badSignature;
+    }
+    final want = signed.files[u.assetName];
+    if (want == null) return InstallResult.badSignature;
+
     final res = await client.send(http.Request('GET', Uri.parse(u.assetUrl))..headers['User-Agent'] = 'PusulaKopru/$appVersion');
-    if (res.statusCode != 200) return false;
-    final f = File('${Directory.systemTemp.path}${Platform.pathSeparator}Pusula-Kopru-Kurulum-${u.version}.exe');
+    if (res.statusCode != 200) return InstallResult.downloadFailed;
+    f = File('${Directory.systemTemp.path}${Platform.pathSeparator}Pusula-Kopru-Kurulum-${u.version}.exe');
     final sink = f.openWrite();
-    final total = res.contentLength ?? 0;
+    final hasher = Sha512().newHashSink();
+    final total = want.$1;
     var got = 0;
     await for (final chunk in res.stream) {
-      sink.add(chunk);
       got += chunk.length;
-      if (total > 0) onProgress(got / total);
+      if (got > total) break; // listeden büyük: kesinlikle sahte
+      sink.add(chunk);
+      hasher.add(chunk);
+      onProgress(got / total);
     }
     await sink.close();
-    if (total > 0 && got != total) return false;
+    hasher.close();
+    final digest = _hex((await hasher.hash()).bytes);
+    if (got != total || digest != want.$2) {
+      await f.delete().catchError((_) => f!);
+      return InstallResult.badSignature;
+    }
     await Process.start(f.path, ['/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS', '/NOCANCEL'],
         mode: ProcessStartMode.detached);
-    return true;
+    return InstallResult.started;
   } catch (_) {
-    return false;
+    return InstallResult.downloadFailed;
   } finally {
     client.close();
   }

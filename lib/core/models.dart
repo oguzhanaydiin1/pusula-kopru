@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../l10n.dart';
 import 'crypto.dart';
 
@@ -16,13 +18,43 @@ class Peer {
   String name;
   String platform; // windows | android
   final PairKey key;
+
+  /// Kuantuma dayanıklı kalıcı sır: ilk hibrit oturumdan (X25519 + ML-KEM-1024 + HQC-5) türetilir ve
+  /// sonraki her oturumun anahtarına katılır. Karşı taraf da kullandığında [pqOk] olur; ondan sonra
+  /// bu sır olmadan oturum kurulmaz (eski, zayıf yola düşürme saldırısına karşı).
+  Uint8List? pq;
+  bool pqOk = false;
+
   List<String> addrs; // son çalışan önde
   int port;
+
+  // Kuantuma dayanıklı oturumlar: yalnız bellekte; uygulama kapanınca ya da süresi dolunca silinir.
+  final sessions = <String, SessionKey>{};
+  SessionKey? sendSession;
+
+  /// Bağlantı kurulamıyorsa nedeni: 'surum' (karşı cihazda 1.0 öncesi Pusula Köprü var, güncellenmeli),
+  /// 'eslesme' (kalıcı sır tutmuyor, yeniden eşleştirilmeli), 'kutuphane' (şifreleme kütüphanesi yüklenemedi).
+  String? linkProblem;
+  String? outdatedVersion;
+  DateTime? hsFailedAt;
+
+  /// Oturum anahtarlarını bellekten siler.
+  void dropSessions() {
+    for (final s in sessions.values) {
+      s.bytes.fillRange(0, s.bytes.length, 0);
+    }
+    sessions.clear();
+    sendSession = null;
+  }
 
   // Çalışırken
   DateTime? lastSeen;
   int? battery;
   bool charging = false;
+
+  /// Bu cihaz bilgisayarı yönetebilir mi (fare/klavye, medya tuşları, kilitle/uyut/kapat).
+  /// Kullanıcı Windows'taki cihaz menüsünden kapatabilir.
+  bool control = true;
   String? clip; // bu cihazın panosundan gelen son metin
   DateTime? clipAt;
 
@@ -42,8 +74,11 @@ class Peer {
         'name': name,
         'platform': platform,
         'key': b64u(key.bytes),
+        if (pq != null) 'pq': b64u(pq!),
+        if (pqOk) 'pqOk': true,
         'addrs': addrs,
         'port': port,
+        if (!control) 'control': false,
         if (lastSeen != null) 'seen': lastSeen!.millisecondsSinceEpoch,
       };
 
@@ -58,6 +93,12 @@ class Peer {
     );
     final seen = (j['seen'] as num?)?.toInt();
     if (seen != null) p.lastSeen = DateTime.fromMillisecondsSinceEpoch(seen);
+    p.control = j['control'] != false;
+    final pq = j['pq']?.toString();
+    if (pq != null && pq.isNotEmpty) {
+      p.pq = unb64u(pq);
+      p.pqOk = j['pqOk'] == true;
+    }
     return p;
   }
 

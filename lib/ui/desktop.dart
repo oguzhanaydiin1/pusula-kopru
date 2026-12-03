@@ -209,15 +209,19 @@ class _DesktopHomeState extends State<DesktopHome> {
     final u = _update;
     if (u == null) return;
     setState(() => _updateProgress = 0);
-    final ok = await downloadAndInstall(u, (v) {
+    final r = await downloadAndInstall(u, (v) {
       if (mounted) setState(() => _updateProgress = v);
     });
     if (!mounted) return;
-    if (ok) {
+    if (r == InstallResult.started) {
       exit(0);
     } else {
       setState(() => _updateProgress = null);
-      showSnack(context, L('Güncelleme indirilemedi'));
+      showSnack(
+          context,
+          r == InstallResult.badSignature
+              ? L('Güncellemenin imzası doğrulanamadı; güvenlik için kurulmadı. oalabs.dev/kopru adresinden indir.')
+              : L('Güncelleme indirilemedi'));
     }
   }
 
@@ -281,10 +285,12 @@ class _DesktopHomeState extends State<DesktopHome> {
         ],
         if (sel != null)
           OAChip(
-            label: online
-                ? (k.viaRelay(sel) ? L('İnternet üzerinden · şifreli') : L('Aynı Wi-Fi · doğrudan bağlantı'))
-                : L('{0} bağlı değil', [sel.name]),
-            dot: online ? OA.green : OA.faint,
+            label: sel.linkProblem != null
+                ? linkProblemText(sel)!
+                : online
+                    ? (k.viaRelay(sel) ? L('İnternet üzerinden · şifreli') : L('Aynı Wi-Fi · doğrudan bağlantı'))
+                    : L('{0} bağlı değil', [sel.name]),
+            dot: sel.linkProblem != null ? OA.amber : (online ? OA.green : OA.faint),
           ),
         SizedBox(width: 12),
         _RoundIconButton(
@@ -365,8 +371,15 @@ class _DesktopHomeState extends State<DesktopHome> {
             final yes = await confirmUnpair(context, p);
             if (yes) await k.unpair(p);
           }
+          if (v == 'control') await k.setControl(p, !p.control);
         },
         itemBuilder: (_) => [
+          if (p.isPhone)
+            CheckedPopupMenuItem(
+              value: 'control',
+              checked: p.control,
+              child: Text(L('Bilgisayarı yönetebilir'), style: oaBody(15)),
+            ),
           PopupMenuItem(value: 'remove', child: Text(L('Eşleşmeyi kaldır'), style: oaBody(15, color: OA.danger))),
         ],
       );
@@ -383,7 +396,7 @@ class _DesktopHomeState extends State<DesktopHome> {
               Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: oaDisplay(18)),
               SizedBox(height: 2),
               Text(peerStatus(p),
-                  style: oaBody(13, color: p.online ? OA.green : OA.muted, weight: FontWeight.w600)),
+                  style: oaBody(13, color: peerStatusColor(p), weight: FontWeight.w600)),
             ]),
           ),
           _peerMenu(p),
@@ -453,7 +466,7 @@ class _DesktopHomeState extends State<DesktopHome> {
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: oaBody(15, weight: FontWeight.w600)),
-            Text(peerStatus(p), style: oaBody(13, color: p.online ? OA.green : OA.muted)),
+            Text(peerStatus(p), style: oaBody(13, color: peerStatusColor(p))),
           ]),
         ),
         _peerMenu(p),

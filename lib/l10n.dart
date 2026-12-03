@@ -488,4 +488,10 @@ const _en = <String, String>{
   'Hepsini sil': 'Delete all',
   'Seçilenleri sil ({0})': 'Delete selected ({0})',
   'Arama kayıtları': 'Call log',
+  'Bilgisayardaki Pusula Köprü\'yü güncelle (1.0 gerekli)': 'Update Pusula Köprü on the computer (1.0 required)',
+  'Telefondaki Pusula Köprü\'yü güncelle (1.0 gerekli)': 'Update Pusula Köprü on the phone (1.0 required)',
+  'Bilgisayarı yönetebilir': 'Can control this computer',
+  'Güncellemenin imzası doğrulanamadı; güvenlik için kurulmadı. oalabs.dev/kopru adresinden indir.': 'The update\'s signature couldn\'t be verified, so it wasn\'t installed. Download it from oalabs.dev/kopru.',
+  'Güvenlik anahtarı tutmuyor: eşleşmeyi kaldırıp yeniden eşleştir': 'Security key mismatch: remove the pairing and pair again',
+  'Şifreleme kütüphanesi yüklenemedi: Pusula Köprü\'yü yeniden kur': 'The encryption library couldn\'t be loaded: reinstall Pusula Köprü',
 };

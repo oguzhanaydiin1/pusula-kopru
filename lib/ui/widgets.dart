@@ -106,7 +106,26 @@ class OAChip extends StatelessWidget {
 
 IconData peerIcon(Peer p) => p.isPhone ? Icons.smartphone_outlined : Icons.computer_outlined;
 
+/// Bağlantı kurulamıyorsa kullanıcıya ne yapacağını söyleyen metin.
+String? linkProblemText(Peer p) {
+  switch (p.linkProblem) {
+    case 'surum':
+      return p.isPhone
+          ? L('Telefondaki Pusula Köprü\'yü güncelle (1.0 gerekli)')
+          : L('Bilgisayardaki Pusula Köprü\'yü güncelle (1.0 gerekli)');
+    case 'eslesme':
+      return L('Güvenlik anahtarı tutmuyor: eşleşmeyi kaldırıp yeniden eşleştir');
+    case 'kutuphane':
+      return L('Şifreleme kütüphanesi yüklenemedi: Pusula Köprü\'yü yeniden kur');
+  }
+  return null;
+}
+
+Color peerStatusColor(Peer p) => p.linkProblem != null ? OA.amber : (p.online ? OA.green : OA.muted);
+
 String peerStatus(Peer p) {
+  final problem = linkProblemText(p);
+  if (problem != null) return problem;
   if (p.online) return L('Bağlı');
   final s = p.lastSeen;
   return s == null ? L('Bağlı değil') : L('Son görülme: {0}', [timeAgo(s)]);

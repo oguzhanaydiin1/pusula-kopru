@@ -271,7 +271,7 @@ class CodeSend extends ChangeNotifier {
         req.headers.contentType = ContentType.binary;
         req.contentLength = Kopru.sealedFileSize(t.size);
         req.bufferOutput = false;
-        await _k._writeFrames(req, f, t, _temp!);
+        await _k._writeFrames(req, f, t, _key!);
         final res = await req.close().timeout(const Duration(minutes: 5));
         await res.drain<void>();
         if (res.statusCode == 200) {

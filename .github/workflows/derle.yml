@@ -7,6 +7,12 @@ name: Derle
 # Android imzası: Settings → Secrets and variables → Actions'a
 #   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD
 # eklenirse her sürüm aynı anahtarla imzalanır (Pusula'dakiyle aynı anahtar kullanılabilir).
+#
+# Güncelleme imzası (1.0): her sürüm üç ayrı imzayla imzalanır; uygulama üçü de tutmadan kurmaz.
+#   KOPRU_IMZA_ED25519, KOPRU_IMZA_MLDSA65, KOPRU_IMZA_SLHDSA  (gizli anahtarlar, base64)
+# Sırlar yoksa sürüm YAYINLANMAZ (imzasız sürüm, kurulu uygulamalarca reddedilir).
+#
+# Kuantuma dayanıklı şifreleme kütüphanesi liboqs her derlemede kaynaktan derlenir (scripts/liboqs_derle.sh).
 on:
   push:
     branches: [main, deneme]
@@ -40,6 +46,18 @@ jobs:
           channel: stable
           cache: true
 
+      - name: liboqs (önbellek)
+        id: oqs
+        uses: actions/cache@v4
+        with:
+          path: oqs-out
+          key: liboqs-windows-${{ hashFiles('scripts/liboqs_derle.sh') }}
+
+      - name: liboqs derle
+        if: steps.oqs.outputs.cache-hit != 'true'
+        shell: bash
+        run: bash scripts/liboqs_derle.sh windows oqs-out
+
       - name: Platform klasörünü hazırla
         shell: bash
         run: bash scripts/platform_hazirla.sh windows
@@ -55,11 +73,17 @@ jobs:
 
       - name: Birim testleri
         shell: bash
-        run: bash scripts/ozetle.sh test flutter test
+        run: |
+          export KOPRU_OQS="$(cygpath -w "$PWD/oqs-out/oqs.dll")"
+          bash scripts/ozetle.sh test flutter test
 
       - name: Derle
         shell: bash
         run: bash scripts/ozetle.sh windows flutter build windows --release --dart-define=APP_VERSION=${{ steps.ver.outputs.v }}
+
+      - name: liboqs'u uygulamanın yanına koy
+        shell: bash
+        run: cp oqs-out/oqs.dll build/windows/x64/runner/Release/
 
       - name: Paketle (zip)
         shell: pwsh
@@ -81,18 +105,6 @@ jobs:
             Pusula-Kopru-Kurulum.exe
             Pusula-Kopru-Windows.zip
 
-      - name: Sürüme ekle
-        if: github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ steps.ver.outputs.v }}
-          name: Pusula Köprü ${{ steps.ver.outputs.v }}
-          target_commitish: ${{ github.sha }}
-          make_latest: true
-          body_path: ${{ steps.notes.outputs.path }}
-          files: |
-            Pusula-Kopru-Kurulum.exe
-            Pusula-Kopru-Windows.zip
 
   android:
     name: Android (.apk)
@@ -132,8 +144,26 @@ jobs:
             echo "OA_KEYSTORE_PASSWORD=$KEYSTORE_PW" >> "$GITHUB_ENV"
           fi
 
+      - name: liboqs (önbellek)
+        id: oqs
+        uses: actions/cache@v4
+        with:
+          path: oqs-out
+          key: liboqs-android-${{ hashFiles('scripts/liboqs_derle.sh') }}
+
+      - name: liboqs derle
+        if: steps.oqs.outputs.cache-hit != 'true'
+        run: bash scripts/liboqs_derle.sh android oqs-out
+
       - name: Platform klasörünü hazırla
         run: bash scripts/platform_hazirla.sh android
+
+      - name: liboqs'u APK'ya ekle
+        run: |
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            mkdir -p android/app/src/main/jniLibs/$abi
+            cp oqs-out/$abi/liboqs.so android/app/src/main/jniLibs/$abi/
+          done
 
       - run: flutter pub get
 
@@ -176,8 +206,64 @@ jobs:
           body: Arama kayıtlarını bilgisayardan görmek ve silmek için geçici APK. Standart sürümde bu izin yok.
           files: Pusula-Kopru-Android-Arama-Kayitlari.apk
 
+  yayinla:
+    name: İmzala ve yayınla
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Sürüm numarası
+        id: ver
+        run: |
+          echo "v=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')" >> "$GITHUB_OUTPUT"
+
+      - name: Sürüm notu
+        id: notes
+        run: |
+          awk -v v="${{ steps.ver.outputs.v }}" '/^## /{p=($2==v); next} p' release-notes.md > notes.txt 2>/dev/null || true
+          if [ -s notes.txt ]; then echo "path=notes.txt" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: liboqs (önbellek)
+        id: oqs
+        uses: actions/cache@v4
+        with:
+          path: oqs-out
+          key: liboqs-linux-${{ hashFiles('scripts/liboqs_derle.sh') }}
+
+      - name: liboqs derle
+        if: steps.oqs.outputs.cache-hit != 'true'
+        run: bash scripts/liboqs_derle.sh linux oqs-out
+
+      - name: Üç imzayla imzala (Ed25519 + ML-DSA-65 + SLH-DSA)
+        id: imza
+        env:
+          KOPRU_IMZA_ED25519: ${{ secrets.KOPRU_IMZA_ED25519 }}
+          KOPRU_IMZA_MLDSA65: ${{ secrets.KOPRU_IMZA_MLDSA65 }}
+          KOPRU_IMZA_SLHDSA: ${{ secrets.KOPRU_IMZA_SLHDSA }}
+        run: |
+          pip install --quiet cryptography
+          if [ -z "$KOPRU_IMZA_ED25519" ] || [ -z "$KOPRU_IMZA_MLDSA65" ] || [ -z "$KOPRU_IMZA_SLHDSA" ]; then
+            echo "::warning title=imza::KOPRU_IMZA_* sırları yok: sürüm imzalanamadı, yayınlanmayacak"
+            exit 0
+          fi
+          python3 scripts/imzala.py oqs-out/liboqs.so "${{ steps.ver.outputs.v }}" dist/Pusula-Kopru-Imzalar.json \
+            dist/Pusula-Kopru-Kurulum.exe dist/Pusula-Kopru-Windows.zip dist/Pusula-Kopru-Android.apk
+          echo "ok=1" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.imza.outputs.ok == '1'
+        with:
+          name: Pusula-Kopru-Imzalar
+          path: dist/Pusula-Kopru-Imzalar.json
+
       - name: Sürüme ekle
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && steps.imza.outputs.ok == '1'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.v }}
@@ -185,4 +271,8 @@ jobs:
           target_commitish: ${{ github.sha }}
           make_latest: true
           body_path: ${{ steps.notes.outputs.path }}
-          files: Pusula-Kopru-Android.apk
+          files: |
+            dist/Pusula-Kopru-Kurulum.exe
+            dist/Pusula-Kopru-Windows.zip
+            dist/Pusula-Kopru-Android.apk
+            dist/Pusula-Kopru-Imzalar.json

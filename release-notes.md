@@ -1,5 +1,12 @@
 # Sürüm notları
 
+## 1.0.0
+- **Kuantuma dayanıklı şifreleme:** Eşleşmiş cihazlar arasındaki her şey (aynı Wi-Fi'de ya da internet üzerinden) artık her bağlantıda yeniden kurulan bir oturum anahtarıyla şifreleniyor. Anahtar üç ayrı yöntemin birlikte sonucu: X25519 + ML-KEM-1024 (NIST FIPS 203) + HQC. Bulmak için üçünün birden kırılması gerekir. Oturum anahtarları yalnız bellekte durur, bağlantı bitince silinir.
+- **Mevcut eşleşmeler kendiliğinden yükseltilir:** QR'ı yeniden okutmana gerek yok; iki cihaz ilk bağlandığında eşleşme kuantuma dayanıklı bir sırla güçlenir.
+- **İki cihaz da 1.0 olmalı:** Eski sürümle bağlantı kurulmaz; cihaz kartında "güncelle" uyarısı çıkar.
+- **Üç imzalı güncellemeler:** Windows'ta güncelleme Ed25519 + ML-DSA-65 + SLH-DSA imzalarının üçü de tutmadan kurulmaz.
+- **Daha güvenli bilgisayar:** Web sayfaları Köprü'nün yerel bağlantı noktasını kullanamaz; telefondan gelen dosyalar "internetten indirildi" diye işaretlenir (SmartScreen ve Office korumalı görünümü devreye girer); her telefon için "Bilgisayarı yönetebilir" izni (fare/klavye, medya, kilitle/kapat, yazdır) cihaz menüsünden kapatılabilir.
+
 ## 0.8.3
 - **Arama kayıtları:** Düğme artık telefon kartında her zaman görünüyor (Telefonu bul'un altında).
 

@@ -19,6 +19,7 @@ import 'crypto.dart';
 import 'models.dart';
 import 'native.dart';
 import 'notifier.dart';
+import 'pq.dart';
 import 'relay.dart';
 import 'spake2.dart';
 import 'win_input.dart';
@@ -26,6 +27,7 @@ import 'words.dart';
 
 part 'bt_send.dart';
 part 'code_send.dart';
+part 'sessions.dart';
 
 /// Pusula Köprü'nün çekirdeği.
 ///
@@ -326,12 +328,27 @@ class Kopru extends ChangeNotifier {
 
   Future<void> _onRelayed(Peer p, Uint8List sealed) async {
     try {
-      final m = await p.key.openJson(sealed);
+      final _Opened o;
+      try {
+        o = await _openMsg(p, sealed);
+      } on _StaleSession {
+        // Bilmediğimiz oturum (yeniden başladık): karşı taraf yeni oturum kursun
+        if (p.pqOk) {
+          final k = await _storeKey(p);
+          if (k != null) _relays[p.id]?.send(await k.sealJson(_stamp({'t': 'text', 'resync': true, 'text': ''})));
+        }
+        return;
+      }
+      final m = o.m;
       if (!_fresh(m)) return;
+      if (m['resync'] == true) {
+        p.dropSessions();
+        return;
+      }
       p.relayOnline = true;
       final t = m['t']?.toString();
       if (t == 'rfile') {
-        _receiveRelayed(p, m);
+        if (_refuse(p, o) == null) _receiveRelayed(p, m, o.key);
         return;
       }
       if (t == 'reply') {
@@ -340,17 +357,17 @@ class Kopru extends ChangeNotifier {
         c?.complete(d is Map ? Map<String, dynamic>.from(d) : <String, dynamic>{'ok': true});
         return;
       }
-      final out = await _onMessage(p, m);
+      final out = await _dispatch(p, o);
       final rid = m['rid']?.toString();
       if (rid != null) {
-        // Sunucu üzerinden gelen soruya yanıt (ör. telefondaki fotoğraf listesi)
-        _relays[p.id]?.send(await p.key.sealJson(_stamp({'t': 'reply', 'rid': rid, 'data': out ?? {'ok': true}})));
+        // Sunucu üzerinden gelen soruya yanıt (ör. telefondaki fotoğraf listesi): geldiği anahtarla
+        _relays[p.id]?.send(await o.key.sealJson(_stamp({'t': 'reply', 'rid': rid, 'data': out ?? {'ok': true}})));
       }
     } catch (_) {}
   }
 
   /// Yanıt gerektiren iletiler: sunucu üzerinden de yanıt beklenir.
-  static const _needsReply = {'mlist', 'mthumb', 'mpull', 'notifReply', 'ping', 'locate', 'calls', 'callsDelete'};
+  static const _needsReply = {'hs', 'mlist', 'mthumb', 'mpull', 'notifReply', 'ping', 'locate', 'calls', 'callsDelete'};
 
   /// Bağlantı yolu: arayüzde "Aynı Wi-Fi · doğrudan" ya da "İnternet üzerinden · şifreli"
   bool viaRelay(Peer p) => !p.lanOnline && p.relayOnline;
@@ -564,16 +581,16 @@ class Kopru extends ChangeNotifier {
       }
       if (req.method == 'POST' && path == '/v1/msg') {
         final body = await _readAll(req, 4 << 20);
-        final Map<String, dynamic> m;
+        final _Opened o;
         try {
-          m = await peer.key.openJson(body);
+          o = await _openMsg(peer, body);
         } catch (_) {
-          return await _reply(req, 403);
+          return await _reply(req, 403); // açılamadı ya da bilinmeyen oturum: gönderen yeni oturum kurar
         }
-        if (!_fresh(m)) return await _reply(req, 409);
+        if (!_fresh(o.m)) return await _reply(req, 409);
         _seen(peer, req.connectionInfo?.remoteAddress.address, int.tryParse(req.headers.value('x-k-port') ?? ''));
-        final out = await _onMessage(peer, m) ?? <String, dynamic>{'ok': true};
-        return await _reply(req, 200, await peer.key.sealJson(out));
+        final out = await _dispatch(peer, o) ?? <String, dynamic>{'ok': true};
+        return await _reply(req, 200, await o.key.sealJson(out));
       }
       if (req.method == 'POST' && path == '/v1/file') return await _receiveFile(req, peer);
       return await _reply(req, 404);
@@ -586,7 +603,7 @@ class Kopru extends ChangeNotifier {
   /// Yalnız aynı bilgisayardan (127.0.0.1) gelen istekler kabul edilir.
   Future<void> _handleLocal(HttpRequest req, String path) async {
     final from = req.connectionInfo?.remoteAddress;
-    if (from == null || !from.isLoopback) {
+    if (from == null || !from.isLoopback || !_trustedLocal(req)) {
       await _readAll(req, 1 << 16).catchError((_) => Uint8List(0));
       return await _reply(req, 403);
     }
@@ -622,6 +639,26 @@ class Kopru extends ChangeNotifier {
       return await _replyJson(req, {'ok': ok, 'peer': target.name, if (!ok) 'error': 'ulasilamadi'});
     }
     return await _reply(req, 404);
+  }
+
+  /// Yerel API'yi yalnız bu bilgisayardaki uygulamalar kullanabilsin, tarayıcıdaki web sayfaları değil.
+  /// - Tarayıcılar Origin ve Sec-Fetch-* başlıklarını ekler; uygulamalar eklemez.
+  /// - Host başlığı 127.0.0.1/localhost olmalı (DNS yeniden bağlama saldırısına karşı).
+  /// - POST gövdesi JSON olmalı: web sayfası bunu ancak CORS ön kontrolüyle gönderebilir,
+  ///   o ön kontrolü de hiç onaylamıyoruz.
+  bool _trustedLocal(HttpRequest req) {
+    final h = req.headers;
+    if (h.value('origin') != null) return false;
+    if (h.value('sec-fetch-site') != null || h.value('sec-fetch-mode') != null) return false;
+    final host = (h.value('host') ?? '').toLowerCase().replaceFirst(RegExp(r':\d+$'), '');
+    if (host != '127.0.0.1' && host != 'localhost') return false;
+    if (req.method == 'POST') {
+      final ct = h.contentType?.mimeType ?? '';
+      if (ct != 'application/json') return false;
+    } else if (req.method != 'GET') {
+      return false;
+    }
+    return true;
   }
 
   /// Aynı ileti ikinci kez (araya giren biri tarafından) gönderilemesin.
@@ -677,6 +714,15 @@ class Kopru extends ChangeNotifier {
       }
       _macs = out;
     } catch (_) {}
+  }
+
+  /// Açılmış iletiyi işler: önce sürüm/oturum kuralları, sonra el sıkışma ya da asıl ileti.
+  Future<Map<String, dynamic>?> _dispatch(Peer p, _Opened o) async {
+    final refuse = _refuse(p, o);
+    if (refuse != null) return {'error': refuse, 'v': appVersion};
+    if (o.m['t'] == 'hs') return _onHandshake(p, o.m);
+    if (o.viaSession && p.linkProblem != null) _setLinkProblem(p, null);
+    return _onMessage(p, o.m);
   }
 
   Future<Map<String, dynamic>?> _onMessage(Peer peer, Map<String, dynamic> m) async {
@@ -767,6 +813,7 @@ class Kopru extends ChangeNotifier {
         }
         return null;
       case 'media':
+        if (!peer.control) return {'error': 'izin'};
         if (Platform.isWindows && !WinInput.key(m['key']?.toString() ?? '', times: (m['key'] == 'volup' || m['key'] == 'voldown') ? 2 : 1)) {
           await _mediaKey(m['key']?.toString() ?? '');
         }
@@ -795,9 +842,11 @@ class Kopru extends ChangeNotifier {
         if (n < 0) return {'error': 'silinemedi'};
         return {'ok': true, 'deleted': n};
       case 'input':
+        if (!peer.control) return {'error': 'izin'};
         if (Platform.isWindows) await _input(m);
         return null;
       case 'power':
+        if (!peer.control) return {'error': 'izin'};
         if (Platform.isWindows) await _power(m['a']?.toString() ?? '');
         return null;
       case 'mlist':
@@ -845,11 +894,14 @@ class Kopru extends ChangeNotifier {
         if (!Platform.isAndroid) return {'ok': false};
         return {'ok': await Native.replyNotification(m['key']?.toString() ?? '', m['text']?.toString() ?? '')};
       case 'lock':
+        if (!peer.control) return {'error': 'izin'};
         if (Platform.isWindows) {
           await Process.run('rundll32.exe', ['user32.dll,LockWorkStation']);
         }
         return null;
       case 'unpair':
+        peer.dropSessions();
+        _storeKeys.remove(peer.id);
         _dropRelay(peer.id);
         peers.removeWhere((p) => p.id == peer.id);
         await _savePeers();
@@ -1223,8 +1275,17 @@ class Kopru extends ChangeNotifier {
     return peer;
   }
 
+  /// Bu cihazın bilgisayarı yönetme izni (fare/klavye, medya, kilitle/kapat).
+  Future<void> setControl(Peer p, bool v) async {
+    p.control = v;
+    await _savePeers();
+    notifyListeners();
+  }
+
   Future<void> unpair(Peer p) async {
     await _send(p, {'t': 'unpair'});
+    p.dropSessions();
+    _storeKeys.remove(p.id);
     peers.removeWhere((x) => x.id == p.id);
     phoneNotifs.removeWhere((n) => n.peerId == p.id);
     await _dropRelay(p.id);
@@ -1235,11 +1296,33 @@ class Kopru extends ChangeNotifier {
 
   // ---------------------------------------------------------------- iletiler
 
+  /// Eşleşmiş cihaza ileti: kuantuma dayanıklı oturum anahtarıyla (gerekirse önce el sıkışır).
   Future<Map<String, dynamic>?> _send(Peer p, Map<String, dynamic> m, {Duration replyTimeout = const Duration(seconds: 15)}) async {
+    final keepable = const {'text', 'unpair'}.contains(m['t']);
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final key = await _wireKey(p, queued: keepable);
+      if (key == null) return null;
+      final stale = <bool>[false];
+      final r = await _sendWith(p, m, key, replyTimeout: replyTimeout, stale: stale);
+      if (key is SessionKey && key.sid != b64u(utf8.encode('bekleyen')) && (stale.first || r?['error'] == 'oturum')) {
+        _forgetSession(p, key); // karşı taraf bu oturumu bilmiyor: yenisini kur, bir kez daha dene
+        continue;
+      }
+      if (r?['error'] == 'surum') {
+        p.outdatedVersion = r?['v']?.toString();
+        _setLinkProblem(p, 'surum');
+      }
+      return r;
+    }
+    return null;
+  }
+
+  Future<Map<String, dynamic>?> _sendWith(Peer p, Map<String, dynamic> m, PairKey key,
+      {Duration replyTimeout = const Duration(seconds: 15), List<bool>? stale}) async {
     final wantsReply = _needsReply.contains(m['t']);
     final rid = wantsReply ? b64u(randomBytes(9)) : null;
     if (rid != null) m = {...m, 'rid': rid};
-    final body = await p.key.sealJson(_stamp(m));
+    final body = await key.sealJson(_stamp(m));
     final tried = <String>{};
     Future<Map<String, dynamic>?> tryAddr(String a) async {
       tried.add(a);
@@ -1249,9 +1332,10 @@ class Kopru extends ChangeNotifier {
                 headers: {'x-k-from': myId, 'x-k-port': '$port', 'content-type': 'application/octet-stream'},
                 body: body)
             .timeout(const Duration(seconds: 6));
+        if (r.statusCode == 403 && stale != null) stale[0] = true;
         if (r.statusCode != 200) return null;
         _seen(p, a, null);
-        return await p.key.openJson(r.bodyBytes);
+        return await key.openJson(r.bodyBytes);
       } catch (_) {
         return null;
       }
@@ -1885,7 +1969,7 @@ class Kopru extends ChangeNotifier {
         req.headers.set('x-k-meta', b64u(await key.sealJson(await _fileMeta(t))));
         req.headers.contentType = ContentType.binary;
         req.bufferOutput = false;
-        await _writeFrames(req, f, t, temp);
+        await _writeFrames(req, f, t, key);
         final res = await req.close().timeout(const Duration(minutes: 2));
         await res.drain<void>();
         t.state = res.statusCode == 200 ? 'done' : 'failed';
@@ -2047,9 +2131,10 @@ class Kopru extends ChangeNotifier {
       ];
 
   /// Şifreli dosyanın tam boyutu (sunucu üzerinden gönderirken önceden bildirilir).
-  static int sealedFileSize(int size) {
+  static int sealedFileSize(int size, {PairKey? key}) {
     final n = size == 0 ? 1 : (size + kChunk - 1) ~/ kChunk;
-    return size + n * (5 + 12 + 16);
+    final extra = key is SessionKey ? 10 : 0; // 'K2' + oturum kimliği
+    return size + n * (5 + 12 + 16 + extra);
   }
 
   Future<Map<String, dynamic>> _fileMeta(ActiveTransfer t) async =>
@@ -2074,6 +2159,12 @@ class Kopru extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    final key = await _wireKey(p);
+    if (key == null) {
+      t.state = 'failed';
+      notifyListeners();
+      return;
+    }
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
     try {
       final req = await client.post(addr, p.port, '/v1/file');
@@ -2084,12 +2175,13 @@ class Kopru extends ChangeNotifier {
       };
       req.headers.set('x-k-from', myId);
       req.headers.set('x-k-port', '$port');
-      req.headers.set('x-k-meta', b64u(await p.key.sealJson(await _fileMeta(t))));
+      req.headers.set('x-k-meta', b64u(await key.sealJson(await _fileMeta(t))));
       req.headers.contentType = ContentType.binary;
       req.bufferOutput = false;
-      await _writeFrames(req, f, t, p);
+      await _writeFrames(req, f, t, key);
       final res = await req.close().timeout(const Duration(minutes: 2));
       await res.drain<void>();
+      if (res.statusCode == 403 && key is SessionKey) _forgetSession(p, key); // bir sonrakinde yeni oturum
       t.state = res.statusCode == 200 ? 'done' : 'failed';
     } catch (_) {
       t.state = t.cancelRequested ? 'cancelled' : 'failed';
@@ -2107,6 +2199,11 @@ class Kopru extends ChangeNotifier {
       return;
     }
     t.viaRelay = true;
+    final key = await _wireKey(p, queued: true);
+    if (key == null) {
+      t.state = 'failed';
+      return;
+    }
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
     try {
       final req = await client.putUrl(Uri.parse('$kRelayBase/v1/kopru/file/${link.box}/${t.id}'));
@@ -2116,17 +2213,17 @@ class Kopru extends ChangeNotifier {
         } catch (_) {}
       };
       req.headers.contentType = ContentType.binary;
-      req.contentLength = sealedFileSize(t.size);
+      req.contentLength = sealedFileSize(t.size, key: key);
       req.bufferOutput = false;
-      await _writeFrames(req, f, t, p);
+      await _writeFrames(req, f, t, key);
       final res = await req.close().timeout(const Duration(minutes: 5));
       await res.drain<void>();
       if (res.statusCode != 200) {
         t.state = 'failed';
         return;
       }
-      final meta = b64u(await p.key.sealJson(await _fileMeta(t)));
-      final ok = link.send(await p.key.sealJson(_stamp({'t': 'rfile', 'id': t.id, 'meta': meta})), keep: true);
+      final meta = b64u(await key.sealJson(await _fileMeta(t)));
+      final ok = link.send(await key.sealJson(_stamp({'t': 'rfile', 'id': t.id, 'meta': meta})), keep: true);
       t.state = ok ? 'done' : 'failed';
     } catch (_) {
       t.state = t.cancelRequested ? 'cancelled' : 'failed';
@@ -2137,7 +2234,7 @@ class Kopru extends ChangeNotifier {
   }
 
   /// Dosyayı 256 KB'lık şifreli parçalar hâlinde yazar: [uzunluk(4)][bayrak(1)][şifreli parça]
-  Future<void> _writeFrames(IOSink out, File f, ActiveTransfer t, Peer p) async {
+  Future<void> _writeFrames(IOSink out, File f, ActiveTransfer t, PairKey key) async {
     final raf = await f.open();
     try {
       var index = 0;
@@ -2150,7 +2247,7 @@ class Kopru extends ChangeNotifier {
         final chunk = await raf.read(kChunk);
         final last = sent + chunk.length >= t.size || chunk.isEmpty;
         final flags = last ? 1 : 0;
-        final sealed = await p.key.seal(chunk, aad: _aad(t.id, index, flags));
+        final sealed = await key.seal(chunk, aad: _aad(t.id, index, flags));
         final header = ByteData(5)
           ..setUint32(0, sealed.length)
           ..setUint8(4, flags);
@@ -2176,6 +2273,15 @@ class Kopru extends ChangeNotifier {
     } finally {
       await raf.close();
     }
+  }
+
+  /// Windows: gelen dosyayı "internetten indirildi" diye işaretler (Mark-of-the-Web).
+  /// Böylece SmartScreen ve Office'in korumalı görünümü bu dosyalar için de devreye girer.
+  void _markFromInternet(String path) {
+    if (!Platform.isWindows) return;
+    try {
+      File('$path:Zone.Identifier').writeAsStringSync('[ZoneTransfer]\r\nZoneId=3\r\n', flush: true);
+    } catch (_) {}
   }
 
   Future<Directory> _incomingDir() async {
@@ -2218,8 +2324,15 @@ class Kopru extends ChangeNotifier {
   Future<void> _receiveFile(HttpRequest req, Peer peer) async {
     final Map<String, dynamic> meta;
     try {
-      meta = await peer.key.openJson(unb64u(req.headers.value('x-k-meta') ?? ''));
+      final o = await _openMsg(peer, unb64u(req.headers.value('x-k-meta') ?? ''));
+      if (_paired(peer) && !o.viaSession) {
+        // 1.0 öncesi sürüm (oturumsuz dosya): alınmaz
+        _setLinkProblem(peer, 'surum');
+        throw const FormatException('Oturumsuz');
+      }
+      meta = o.m;
     } catch (_) {
+      await _readAll(req, 1 << 16).catchError((_) => Uint8List(0));
       return _reply(req, 403);
     }
     if (!_fresh(meta)) return _reply(req, 409);
@@ -2229,13 +2342,13 @@ class Kopru extends ChangeNotifier {
   }
 
   /// Sunucu üzerinden gelen dosya: indir, aç, sunucudan sil.
-  Future<void> _receiveRelayed(Peer peer, Map<String, dynamic> m) async {
+  Future<void> _receiveRelayed(Peer peer, Map<String, dynamic> m, PairKey key) async {
     final link = _relays[peer.id];
     final id = m['id']?.toString() ?? '';
     if (link == null || id.isEmpty) return;
     final Map<String, dynamic> meta;
     try {
-      meta = await peer.key.openJson(unb64u(m['meta']?.toString() ?? ''));
+      meta = await key.openJson(unb64u(m['meta']?.toString() ?? ''));
     } catch (_) {
       return;
     }
@@ -2308,7 +2421,7 @@ class Kopru extends ChangeNotifier {
           if (len > kChunk + 64) throw const FormatException('Bozuk parça');
           if (buf.length - off - 5 < len) break;
           final sealed = Uint8List.sublistView(buf, off + 5, off + 5 + len);
-          final plain = await peer.key.open(sealed, aad: _aad(id, index, flags));
+          final plain = await _openData(peer, sealed, aad: _aad(id, index, flags));
           sink.add(plain);
           received += plain.length;
           index++;
@@ -2363,6 +2476,7 @@ class Kopru extends ChangeNotifier {
         } else {
           final dest = _unique(target, name);
           await part.rename(dest.path);
+          _markFromInternet(dest.path);
           loc = dest.path;
           backupReceived[peer.id] = (backupReceived[peer.id] ?? 0) + 1;
           await _prefs.setString('backupReceived', jsonEncode(backupReceived));
@@ -2384,6 +2498,7 @@ class Kopru extends ChangeNotifier {
         if (!target.existsSync()) target.createSync(recursive: true);
         final dest = _unique(target, name);
         await part.rename(dest.path);
+        _markFromInternet(dest.path);
         location = dest.path;
       }
     } catch (_) {
@@ -2402,7 +2517,9 @@ class Kopru extends ChangeNotifier {
       mime: mimeFor(name),
       ok: location != null,
     ));
-    if (location != null && meta['print'] == true && Platform.isWindows) {
+    // Yazdırma yalnız eşleşmiş ve bilgisayarı yönetme izni olan cihazdan
+    final mayPrint = peer.control && peers.any((x) => x.id == peer.id);
+    if (location != null && meta['print'] == true && Platform.isWindows && mayPrint) {
       // Telefondan "Bilgisayarda yazdır": varsayılan uygulamanın yazdır komutu
       final ok = await _printFile(location);
       await Notifier.show(ok ? L('Yazdırılıyor') : L('Yazdırılamadı'), name, always: true);
