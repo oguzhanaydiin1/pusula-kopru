@@ -205,8 +205,7 @@ class AboutCard extends StatelessWidget {
         _row(L('Sistem'), _system),
         _row(L('Altyapı'), 'Flutter · Dart $_dart'),
         const SizedBox(height: 12),
-        Text(L('Dosyalar cihazların arasında uçtan uca şifreli gider; OA Labs sunucusu içeriği göremez.'),
-            style: oaBody(13, color: OA.muted, height: 1.45)),
+        const _EncryptionVideoCard(),
         const SizedBox(height: 4),
         const SizedBox(height: 14),
         Container(
@@ -228,6 +227,52 @@ class AboutCard extends StatelessWidget {
         const SizedBox(height: 12),
         Text('© ${DateTime.now().year} Oğuzhan Aydın · oalabs.dev', style: oaBody(13, color: OA.muted)),
       ]),
+    );
+  }
+}
+
+/// "Verilerim nasıl şifreleniyor?": güvenlik sayfasındaki 1 dakikalık animasyonu açar.
+/// (Video uygulamaya gömülmez; APK'yı büyütmesin diye sitede oynar.)
+const kEncryptionVideoUrl = 'https://oalabs.dev/kopru/guvenlik/#video';
+const kEncryptionVideoUrlEn = 'https://oalabs.dev/en/kopru/security/#video';
+
+class _EncryptionVideoCard extends StatelessWidget {
+  const _EncryptionVideoCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => openLink(Lang.en ? kEncryptionVideoUrlEn : kEncryptionVideoUrl),
+        child: Ink(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: OA.green.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: OA.green.withValues(alpha: 0.35)),
+          ),
+          child: Row(children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(color: OA.green.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(12)),
+              child: Icon(Icons.shield_outlined, color: OA.green, size: 24),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(L('Verilerim nasıl şifreleniyor?'), style: oaBody(15, weight: FontWeight.w700)),
+                const SizedBox(height: 2),
+                Text(L('1 dakikalık animasyon · kuantuma dayanıklı üç katman'), style: oaBody(13, color: OA.muted)),
+              ]),
+            ),
+            const SizedBox(width: 10),
+            Icon(Icons.play_circle_outline, color: OA.amber, size: 30),
+          ]),
+        ),
+      ),
     );
   }
 }

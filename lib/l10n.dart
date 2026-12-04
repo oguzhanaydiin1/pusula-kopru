@@ -494,4 +494,6 @@ const _en = <String, String>{
   'Güncellemenin imzası doğrulanamadı; güvenlik için kurulmadı. oalabs.dev/kopru adresinden indir.': 'The update\'s signature couldn\'t be verified, so it wasn\'t installed. Download it from oalabs.dev/kopru.',
   'Güvenlik anahtarı tutmuyor: eşleşmeyi kaldırıp yeniden eşleştir': 'Security key mismatch: remove the pairing and pair again',
   'Şifreleme kütüphanesi yüklenemedi: Pusula Köprü\'yü yeniden kur': 'The encryption library couldn\'t be loaded: reinstall Pusula Köprü',
+  'Verilerim nasıl şifreleniyor?': 'How is my data encrypted?',
+  '1 dakikalık animasyon · kuantuma dayanıklı üç katman': '1-minute animation · three quantum-resistant layers',
 };

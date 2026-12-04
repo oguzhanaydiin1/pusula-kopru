@@ -1,5 +1,8 @@
 # Sürüm notları
 
+## 1.0.1
+- **"Verilerim nasıl şifreleniyor?":** Hakkında bölümünde, Köprü'nün verini nasıl koruduğunu 1 dakikada anlatan animasyona giden bağlantı.
+
 ## 1.0.0
 - **Kuantuma dayanıklı şifreleme:** Eşleşmiş cihazlar arasındaki her şey (aynı Wi-Fi'de ya da internet üzerinden) artık her bağlantıda yeniden kurulan bir oturum anahtarıyla şifreleniyor. Anahtar üç ayrı yöntemin birlikte sonucu: X25519 + ML-KEM-1024 (NIST FIPS 203) + HQC. Bulmak için üçünün birden kırılması gerekir. Oturum anahtarları yalnız bellekte durur, bağlantı bitince silinir.
 - **Mevcut eşleşmeler kendiliğinden yükseltilir:** QR'ı yeniden okutmana gerek yok; iki cihaz ilk bağlandığında eşleşme kuantuma dayanıklı bir sırla güçlenir.
