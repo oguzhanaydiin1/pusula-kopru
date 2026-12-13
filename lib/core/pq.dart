@@ -1,5 +1,6 @@
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
@@ -9,11 +10,18 @@ import 'package:ffi/ffi.dart';
 /// (CI derler: scripts/liboqs_derle.sh).
 ///
 /// Kullanılanlar:
-///   ML-KEM-1024 (NIST FIPS 203) ve HQC-5: oturum anahtarı (X25519 ile birlikte, üçü birden)
+///   ML-KEM-1024 (NIST FIPS 203), FrodoKEM-1344-SHAKE ve HQC-5: her oturumun anahtarı (X25519 ile birlikte)
+///   Classic McEliece 6688128: eşleşmede bir kez, kalıcı sırra katılır
 ///   ML-DSA-65 (NIST FIPS 204) ve SLH-DSA-SHAKE-256s (NIST FIPS 205): güncelleme imzası (Ed25519 ile birlikte)
+///
+/// Classic McEliece'in taşınabilir uygulaması 1 MB'tan fazla yığın (stack) ister; Dart'ın iş parçacıkları
+/// bunu karşılamaz. Bu yüzden McEliece işlemleri yanındaki küçük yardımcı kütüphanenin (kopru_oqs,
+/// scripts/kopru_oqs) açtığı 32 MB yığınlı iş parçacığında, ayrı bir isolate'te çalışır.
 
 const kMlKem = 'ML-KEM-1024';
+const kFrodo = 'FrodoKEM-1344-SHAKE';
 const kHqc = 'HQC-5';
+const kMcEliece = 'Classic-McEliece-6688128';
 const kMlDsa = 'ML-DSA-65';
 const kSlhDsa = 'SLH_DSA_PURE_SHAKE_256S';
 
@@ -70,6 +78,12 @@ typedef _Ver = Int32 Function(Pointer<Void>, Pointer<Uint8>, Size, Pointer<Uint8
 typedef _VerD = int Function(Pointer<Void>, Pointer<Uint8>, int, Pointer<Uint8>, int, Pointer<Uint8>);
 typedef _Sign = Int32 Function(Pointer<Void>, Pointer<Uint8>, Pointer<Size>, Pointer<Uint8>, Size, Pointer<Uint8>);
 typedef _SignD = int Function(Pointer<Void>, Pointer<Uint8>, Pointer<Size>, Pointer<Uint8>, int, Pointer<Uint8>);
+typedef _Run3 = Int32 Function(Pointer<Void>, Pointer<Void>, Pointer<Void>, Pointer<Void>);
+typedef _Run3D = int Function(Pointer<Void>, Pointer<Void>, Pointer<Void>, Pointer<Void>);
+typedef _Run4 = Int32 Function(Pointer<Void>, Pointer<Void>, Pointer<Void>, Pointer<Void>, Pointer<Void>);
+typedef _Run4D = int Function(Pointer<Void>, Pointer<Void>, Pointer<Void>, Pointer<Void>, Pointer<Void>);
+typedef _VerN = Int32 Function();
+typedef _VerND = int Function();
 
 class PqUnavailable implements Exception {
   const PqUnavailable(this.reason);
@@ -93,9 +107,28 @@ class Oqs {
         _sigFree = l.lookupFunction<_FreeN, _FreeD>('OQS_SIG_free'),
         _sigKeypair = l.lookupFunction<_Kp, _KpD>('OQS_SIG_keypair'),
         _sigSign = l.lookupFunction<_Sign, _SignD>('OQS_SIG_sign'),
-        _sigVerify = l.lookupFunction<_Ver, _VerD>('OQS_SIG_verify') {
+        _sigVerify = l.lookupFunction<_Ver, _VerD>('OQS_SIG_verify'),
+        _pKeypair = l.lookup<NativeFunction<_Kp>>('OQS_KEM_keypair').cast<Void>(),
+        _pEncaps = l.lookup<NativeFunction<_Enc>>('OQS_KEM_encaps').cast<Void>(),
+        _pDecaps = l.lookup<NativeFunction<_Enc>>('OQS_KEM_decaps').cast<Void>() {
     l.lookupFunction<_InitN, _InitD>('OQS_init')();
   }
+
+  final Pointer<Void> _pKeypair, _pEncaps, _pDecaps;
+
+  // Büyük yığınlı çalıştırıcı (kopru_oqs). Yalnız McEliece için, ilk gerektiğinde yüklenir.
+  _Run3D? _run3;
+  _Run4D? _run4;
+
+  void _loadShim() {
+    if (_run3 != null) return;
+    final l = _openShim();
+    if (l.lookupFunction<_VerN, _VerND>('kopru_oqs_version')() != 1) throw const PqUnavailable('kopru_oqs sürümü uyumsuz');
+    _run4 = l.lookupFunction<_Run4, _Run4D>('kopru_oqs_run4');
+    _run3 = l.lookupFunction<_Run3, _Run3D>('kopru_oqs_run3');
+  }
+
+  static bool _big(String alg) => alg.startsWith('Classic-McEliece');
 
   final Pointer<Void> Function(Pointer<Utf8>) _kemNew;
   final _FreeD _kemFree;
@@ -125,6 +158,9 @@ class Oqs {
     }
   }
 
+  /// Kütüphane yüklenemiyorsa [PqUnavailable] fırlatır.
+  static void ensure() => i;
+
   static bool get available {
     try {
       i;
@@ -146,6 +182,50 @@ class Oqs {
     if (Platform.isMacOS) return DynamicLibrary.open('liboqs.dylib');
     throw UnsupportedError(Platform.operatingSystem);
   }
+
+  static DynamicLibrary _openShim() {
+    final custom = Platform.environment['KOPRU_OQS'];
+    if (custom != null && custom.isNotEmpty) {
+      final dir = File(custom).parent.path;
+      final sep = Platform.pathSeparator;
+      return DynamicLibrary.open(Platform.isWindows ? '$dir${sep}kopru_oqs.dll' : '$dir${sep}libkopru_oqs.so');
+    }
+    if (Platform.isWindows) {
+      final exeDir = File(Platform.resolvedExecutable).parent.path;
+      final here = File('$exeDir\\kopru_oqs.dll');
+      return DynamicLibrary.open(here.existsSync() ? here.path : 'kopru_oqs.dll');
+    }
+    if (Platform.isAndroid || Platform.isLinux) return DynamicLibrary.open('libkopru_oqs.so');
+    if (Platform.isMacOS) return DynamicLibrary.open('libkopru_oqs.dylib');
+    throw UnsupportedError(Platform.operatingSystem);
+  }
+
+  int _callKeypair(String alg, Pointer<Void> k, Pointer<Uint8> pk, Pointer<Uint8> sk) {
+    if (!_big(alg)) return _kemKeypair(k, pk, sk);
+    _loadShim();
+    return _run3!(_pKeypair, k, pk.cast(), sk.cast());
+  }
+
+  int _callEncaps(String alg, Pointer<Void> k, Pointer<Uint8> ct, Pointer<Uint8> ss, Pointer<Uint8> pk) {
+    if (!_big(alg)) return _kemEncaps(k, ct, ss, pk);
+    _loadShim();
+    return _run4!(_pEncaps, k, ct.cast(), ss.cast(), pk.cast());
+  }
+
+  int _callDecaps(String alg, Pointer<Void> k, Pointer<Uint8> ss, Pointer<Uint8> ct, Pointer<Uint8> sk) {
+    if (!_big(alg)) return _kemDecaps(k, ss, ct, sk);
+    _loadShim();
+    return _run4!(_pDecaps, k, ss.cast(), ct.cast(), sk.cast());
+  }
+
+  /// Uzun süren işler (McEliece: telefonda birkaç saniye) arayüzü dondurmasın diye ayrı isolate'te.
+  static Future<(Uint8List, Uint8List)> kemKeypairAsync(String alg) => Isolate.run(() => Oqs.i.kemKeypair(alg));
+
+  static Future<(Uint8List, Uint8List)> kemEncapsAsync(String alg, Uint8List publicKey) =>
+      Isolate.run(() => Oqs.i.kemEncaps(alg, publicKey));
+
+  static Future<Uint8List> kemDecapsAsync(String alg, Uint8List ciphertext, Uint8List secretKey) =>
+      Isolate.run(() => Oqs.i.kemDecaps(alg, ciphertext, secretKey));
 
   Pointer<Void> _kem(String alg) {
     final name = alg.toNativeUtf8();
@@ -175,7 +255,7 @@ class Oqs {
     final info = k.cast<_OqsKem>().ref;
     final pk = calloc<Uint8>(info.lengthPublicKey), sk = calloc<Uint8>(info.lengthSecretKey);
     try {
-      if (_kemKeypair(k, pk, sk) != 0) throw StateError('$alg anahtar üretilemedi');
+      if (_callKeypair(alg, k, pk, sk) != 0) throw StateError('$alg anahtar üretilemedi');
       return (_copy(pk, info.lengthPublicKey), _copy(sk, info.lengthSecretKey));
     } finally {
       _wipe(sk, info.lengthSecretKey);
@@ -195,7 +275,7 @@ class Oqs {
     }
     final pk = _alloc(publicKey), ct = calloc<Uint8>(info.lengthCiphertext), ss = calloc<Uint8>(info.lengthSharedSecret);
     try {
-      if (_kemEncaps(k, ct, ss, pk) != 0) throw StateError('$alg kapsülleme başarısız');
+      if (_callEncaps(alg, k, ct, ss, pk) != 0) throw StateError('$alg kapsülleme başarısız');
       return (_copy(ct, info.lengthCiphertext), _copy(ss, info.lengthSharedSecret));
     } finally {
       _wipe(ss, info.lengthSharedSecret);
@@ -215,7 +295,7 @@ class Oqs {
     }
     final ct = _alloc(ciphertext), sk = _alloc(secretKey), ss = calloc<Uint8>(info.lengthSharedSecret);
     try {
-      if (_kemDecaps(k, ss, ct, sk) != 0) throw StateError('$alg açılamadı');
+      if (_callDecaps(alg, k, ss, ct, sk) != 0) throw StateError('$alg açılamadı');
       return _copy(ss, info.lengthSharedSecret);
     } finally {
       _wipe(sk, info.lengthSecretKey);

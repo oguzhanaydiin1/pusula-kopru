@@ -111,8 +111,8 @@ String? linkProblemText(Peer p) {
   switch (p.linkProblem) {
     case 'surum':
       return p.isPhone
-          ? L('Telefondaki Pusula Köprü\'yü güncelle (1.0 gerekli)')
-          : L('Bilgisayardaki Pusula Köprü\'yü güncelle (1.0 gerekli)');
+          ? L('Telefondaki Pusula Köprü\'yü güncelle (1.1 gerekli)')
+          : L('Bilgisayardaki Pusula Köprü\'yü güncelle (1.1 gerekli)');
     case 'eslesme':
       return L('Güvenlik anahtarı tutmuyor: eşleşmeyi kaldırıp yeniden eşleştir');
     case 'kutuphane':

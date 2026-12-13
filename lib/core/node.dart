@@ -347,6 +347,7 @@ class Kopru extends ChangeNotifier {
       }
       p.relayOnline = true;
       final t = m['t']?.toString();
+      if (t == 'mck') return; // McEliece yalnız aynı ağda
       if (t == 'rfile') {
         if (_refuse(p, o) == null) _receiveRelayed(p, m, o.key);
         return;
@@ -367,7 +368,7 @@ class Kopru extends ChangeNotifier {
   }
 
   /// Yanıt gerektiren iletiler: sunucu üzerinden de yanıt beklenir.
-  static const _needsReply = {'hs', 'mlist', 'mthumb', 'mpull', 'notifReply', 'ping', 'locate', 'calls', 'callsDelete'};
+  static const _needsReply = {'hs', 'mck', 'mlist', 'mthumb', 'mpull', 'notifReply', 'ping', 'locate', 'calls', 'callsDelete'};
 
   /// Bağlantı yolu: arayüzde "Aynı Wi-Fi · doğrudan" ya da "İnternet üzerinden · şifreli"
   bool viaRelay(Peer p) => !p.lanOnline && p.relayOnline;
@@ -721,6 +722,10 @@ class Kopru extends ChangeNotifier {
     final refuse = _refuse(p, o);
     if (refuse != null) return {'error': refuse, 'v': appVersion};
     if (o.m['t'] == 'hs') return _onHandshake(p, o.m);
+    if (o.m['t'] == 'mck') {
+      if (!o.viaSession || !_paired(p)) return {'error': 'oturum'};
+      return _onMcEliece(p, o.m);
+    }
     if (o.viaSession && p.linkProblem != null) _setLinkProblem(p, null);
     return _onMessage(p, o.m);
   }
@@ -1317,8 +1322,9 @@ class Kopru extends ChangeNotifier {
     return null;
   }
 
+  /// [lanOnly]: yalnız aynı ağda, doğrudan (ör. McEliece'in ~1 MB'lık açık anahtarı sunucudan geçmez).
   Future<Map<String, dynamic>?> _sendWith(Peer p, Map<String, dynamic> m, PairKey key,
-      {Duration replyTimeout = const Duration(seconds: 15), List<bool>? stale}) async {
+      {Duration replyTimeout = const Duration(seconds: 15), List<bool>? stale, bool lanOnly = false}) async {
     final wantsReply = _needsReply.contains(m['t']);
     final rid = wantsReply ? b64u(randomBytes(9)) : null;
     if (rid != null) m = {...m, 'rid': rid};
@@ -1331,7 +1337,7 @@ class Kopru extends ChangeNotifier {
             .post(Uri.http('$a:${p.port}', '/v1/msg'),
                 headers: {'x-k-from': myId, 'x-k-port': '$port', 'content-type': 'application/octet-stream'},
                 body: body)
-            .timeout(const Duration(seconds: 6));
+            .timeout(lanOnly ? replyTimeout : const Duration(seconds: 6));
         if (r.statusCode == 403 && stale != null) stale[0] = true;
         if (r.statusCode != 200) return null;
         _seen(p, a, null);
@@ -1357,6 +1363,7 @@ class Kopru extends ChangeNotifier {
         if (r != null) return r;
       }
     }
+    if (lanOnly) return null;
     // Aynı ağda değil: sunucu üzerinden (şifreli). Metin gibi kalıcı şeyler karşı taraf çevrim dışıysa
     // sunucuda bekler; çaldırma, kumanda gibi anlık işler beklemez.
     if (relayReady) {
@@ -2133,7 +2140,7 @@ class Kopru extends ChangeNotifier {
   /// Şifreli dosyanın tam boyutu (sunucu üzerinden gönderirken önceden bildirilir).
   static int sealedFileSize(int size, {PairKey? key}) {
     final n = size == 0 ? 1 : (size + kChunk - 1) ~/ kChunk;
-    final extra = key is SessionKey ? 10 : 0; // 'K2' + oturum kimliği
+    final extra = key is SessionKey ? kSessionOverhead - 28 : 0; // 'K3' + oturum kimliği + AES nonce ve etiketi
     return size + n * (5 + 12 + 16 + extra);
   }
 
@@ -2418,7 +2425,7 @@ class Kopru extends ChangeNotifier {
           final bd = ByteData.sublistView(buf, off, off + 5);
           final len = bd.getUint32(0);
           final flags = bd.getUint8(4);
-          if (len > kChunk + 64) throw const FormatException('Bozuk parça');
+          if (len > kChunk + 128) throw const FormatException('Bozuk parça');
           if (buf.length - off - 5 < len) break;
           final sealed = Uint8List.sublistView(buf, off + 5, off + 5 + len);
           final plain = await _openData(peer, sealed, aad: _aad(id, index, flags));

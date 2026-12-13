@@ -25,6 +25,21 @@ class Peer {
   Uint8List? pq;
   bool pqOk = false;
 
+  /// Kalıcı sır Classic McEliece ile güçlendirildi mi (1.1: eşleşmede bir kez, aynı Wi-Fi'de).
+  bool mc = false;
+
+  /// McEliece'ten önceki kalıcı sır: karşı taraf yenisini onaylayana kadar geri dönüş için ve sunucuda
+  /// bekleyen eski iletileri açmak için kısa süre tutulur ([pqOldUntil]'e kadar).
+  Uint8List? pqOld;
+  DateTime? pqOldUntil;
+
+  /// Süresi geçmemişse eski kalıcı sır.
+  Uint8List? get pqOldValid {
+    final u = pqOldUntil;
+    if (pqOld == null || u == null || DateTime.now().isAfter(u)) return null;
+    return pqOld;
+  }
+
   List<String> addrs; // son çalışan önde
   int port;
 
@@ -32,7 +47,7 @@ class Peer {
   final sessions = <String, SessionKey>{};
   SessionKey? sendSession;
 
-  /// Bağlantı kurulamıyorsa nedeni: 'surum' (karşı cihazda 1.0 öncesi Pusula Köprü var, güncellenmeli),
+  /// Bağlantı kurulamıyorsa nedeni: 'surum' (karşı cihazda 1.1 öncesi Pusula Köprü var, güncellenmeli),
   /// 'eslesme' (kalıcı sır tutmuyor, yeniden eşleştirilmeli), 'kutuphane' (şifreleme kütüphanesi yüklenemedi).
   String? linkProblem;
   String? outdatedVersion;
@@ -41,7 +56,7 @@ class Peer {
   /// Oturum anahtarlarını bellekten siler.
   void dropSessions() {
     for (final s in sessions.values) {
-      s.bytes.fillRange(0, s.bytes.length, 0);
+      s.wipe();
     }
     sessions.clear();
     sendSession = null;
@@ -76,6 +91,9 @@ class Peer {
         'key': b64u(key.bytes),
         if (pq != null) 'pq': b64u(pq!),
         if (pqOk) 'pqOk': true,
+        if (mc) 'mc': true,
+        if (pqOldValid != null) 'pqOld': b64u(pqOld!),
+        if (pqOldValid != null) 'pqOldUntil': pqOldUntil!.millisecondsSinceEpoch,
         'addrs': addrs,
         'port': port,
         if (!control) 'control': false,
@@ -98,6 +116,12 @@ class Peer {
     if (pq != null && pq.isNotEmpty) {
       p.pq = unb64u(pq);
       p.pqOk = j['pqOk'] == true;
+      p.mc = j['mc'] == true;
+      final old = j['pqOld']?.toString(), until = (j['pqOldUntil'] as num?)?.toInt();
+      if (old != null && old.isNotEmpty && until != null) {
+        p.pqOld = unb64u(old);
+        p.pqOldUntil = DateTime.fromMillisecondsSinceEpoch(until);
+      }
     }
     return p;
   }

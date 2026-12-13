@@ -56,6 +56,7 @@ object NativeBridge {
     fun attach(context: Context, engine: FlutterEngine) {
         app = context.applicationContext
         KopruService.channels(app)
+        AesBridge.attach(engine.dartExecutor.binaryMessenger)
         val ch = MethodChannel(engine.dartExecutor.binaryMessenger, "kopru/native")
         channel = ch
         ch.setMethodCallHandler { call, result ->

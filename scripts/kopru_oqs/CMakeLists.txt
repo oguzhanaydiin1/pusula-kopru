@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.10)
+project(kopru_oqs C)
+add_library(kopru_oqs SHARED kopru_oqs.c)
+set_target_properties(kopru_oqs PROPERTIES C_VISIBILITY_PRESET hidden)
+if(NOT WIN32)
+  find_package(Threads REQUIRED)
+  target_link_libraries(kopru_oqs Threads::Threads)
+endif()

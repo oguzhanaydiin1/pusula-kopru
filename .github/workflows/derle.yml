@@ -51,7 +51,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: oqs-out
-          key: liboqs-windows-${{ hashFiles('scripts/liboqs_derle.sh') }}
+          key: liboqs-windows-${{ hashFiles('scripts/liboqs_derle.sh', 'scripts/kopru_oqs/**') }}
 
       - name: liboqs derle
         if: steps.oqs.outputs.cache-hit != 'true'
@@ -83,7 +83,7 @@ jobs:
 
       - name: liboqs'u uygulamanın yanına koy
         shell: bash
-        run: cp oqs-out/oqs.dll build/windows/x64/runner/Release/
+        run: cp oqs-out/oqs.dll oqs-out/kopru_oqs.dll build/windows/x64/runner/Release/
 
       - name: Paketle (zip)
         shell: pwsh
@@ -149,7 +149,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: oqs-out
-          key: liboqs-android-${{ hashFiles('scripts/liboqs_derle.sh') }}
+          key: liboqs-android-${{ hashFiles('scripts/liboqs_derle.sh', 'scripts/kopru_oqs/**') }}
 
       - name: liboqs derle
         if: steps.oqs.outputs.cache-hit != 'true'
@@ -162,7 +162,7 @@ jobs:
         run: |
           for abi in arm64-v8a armeabi-v7a x86_64; do
             mkdir -p android/app/src/main/jniLibs/$abi
-            cp oqs-out/$abi/liboqs.so android/app/src/main/jniLibs/$abi/
+            cp oqs-out/$abi/liboqs.so oqs-out/$abi/libkopru_oqs.so android/app/src/main/jniLibs/$abi/
           done
 
       - run: flutter pub get
@@ -184,6 +184,8 @@ jobs:
           n=$(unzip -l Pusula-Kopru-Android.apk | grep -c 'lib/.*/liboqs.so' || true)
           unzip -l Pusula-Kopru-Android.apk | grep 'liboqs.so' || true
           if [ "$n" -lt 3 ]; then echo "::error title=liboqs::APK'da liboqs.so eksik ($n/3)"; exit 1; fi
+          k=$(unzip -l Pusula-Kopru-Android.apk | grep -c 'lib/.*/libkopru_oqs.so' || true)
+          if [ "$k" -lt 3 ]; then echo "::error title=liboqs::APK'da libkopru_oqs.so eksik ($k/3)"; exit 1; fi
 
       - uses: actions/upload-artifact@v4
         with:
@@ -240,7 +242,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: oqs-out
-          key: liboqs-linux-${{ hashFiles('scripts/liboqs_derle.sh') }}
+          key: liboqs-linux-${{ hashFiles('scripts/liboqs_derle.sh', 'scripts/kopru_oqs/**') }}
 
       - name: liboqs derle
         if: steps.oqs.outputs.cache-hit != 'true'

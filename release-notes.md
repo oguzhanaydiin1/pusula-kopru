@@ -1,5 +1,11 @@
 # Sürüm notları
 
+## 1.1.0
+- **Beş katmanlı anahtar:** Her bağlantının anahtarı artık dört ayrı yöntemin birlikte sonucu: X25519 + ML-KEM-1024 + FrodoKEM-1344 + HQC. Kalıcı eşleşme sırrı da iki cihaz aynı Wi-Fi'deyken bir kez Classic McEliece ile güçlendirilir. Bulmak için hepsinin birden kırılması gerekir.
+- **İki kat şifreleme:** Dosyalar, metinler ve komutlar önce ChaCha20-Poly1305, sonra AES-256-GCM ile, iki ayrı anahtarla şifrelenir. AES, işletim sisteminin kendi şifreleme motoruyla (Windows CNG, Android) ve işlemcinin AES donanımıyla çalışır.
+- **Mevcut eşleşmeler kendiliğinden yükseltilir:** QR'ı yeniden okutmana gerek yok.
+- **İki cihaz da 1.1 olmalı:** Eski sürümle bağlantı kurulmaz; cihaz kartında "güncelle" uyarısı çıkar.
+
 ## 1.0.1
 - **"Verilerim nasıl şifreleniyor?":** Hakkında bölümünde, Köprü'nün verini nasıl koruduğunu 1 dakikada anlatan animasyona giden bağlantı.
 

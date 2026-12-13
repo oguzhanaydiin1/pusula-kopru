@@ -265,7 +265,7 @@ class _EncryptionVideoCard extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(L('Verilerim nasıl şifreleniyor?'), style: oaBody(15, weight: FontWeight.w700)),
                 const SizedBox(height: 2),
-                Text(L('1 dakikalık animasyon · kuantuma dayanıklı üç katman'), style: oaBody(13, color: OA.muted)),
+                Text(L('1 dakikalık animasyon · beş katmanlı anahtar, iki kat şifreleme'), style: oaBody(13, color: OA.muted)),
               ]),
             ),
             const SizedBox(width: 10),
