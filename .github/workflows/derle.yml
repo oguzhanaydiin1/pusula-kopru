@@ -41,10 +41,13 @@ jobs:
           awk -v v="${{ steps.ver.outputs.v }}" '/^## /{p=($2==v); next} p' release-notes.md > notes.txt 2>/dev/null || true
           if [ -s notes.txt ]; then echo "path=notes.txt" >> "$GITHUB_OUTPUT"; fi
 
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: false
+      # subosito/flutter-action Windows'ta (Aralık 2026) çıkış kodu 127 ile düşüyor: Flutter doğrudan kurulur
+      - name: Flutter (stable)
+        shell: bash
+        run: |
+          git clone --quiet --depth 1 --branch stable https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/flutter" --version
 
       - name: liboqs (önbellek)
         id: oqs
