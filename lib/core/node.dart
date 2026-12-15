@@ -22,6 +22,7 @@ import 'notifier.dart';
 import 'pq.dart';
 import 'relay.dart';
 import 'guard.dart';
+import 'spake2.dart';
 import 'win_input.dart';
 import 'words.dart';
 

@@ -159,11 +159,11 @@ class NonceGuard {
 
 // ============================================================ adlar, kimlikler, istekler
 
-final _invisible = RegExp('[​-‏‪-‮⁠-⁩؜﻿­]');
+final _invisible = RegExp('[\u200B-\u200F\u202A-\u202E\u2060-\u2069\u061C\uFEFF\u00AD]');
 
 /// Gelen dosya adını güvenli hale getirir:
 /// - yol ayırıcıları ve Windows'ta yasak karakterler `_` olur,
-/// - yön değiştiren ve görünmez karakterler silinir ("fatura‮fdp.exe" gibi, uzantıyı ters gösteren adlar),
+/// - yön değiştiren ve görünmez karakterler silinir ("fatura\u202Efdp.exe" gibi, uzantıyı ters gösteren adlar),
 /// - sondaki nokta ve boşluklar silinir, Windows'un ayırdığı adların (CON, NUL, COM1…) önüne `_` eklenir.
 String safeName(String n) {
   var s = n.replaceAll(_invisible, '').replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f\x7f]'), '_').trim();
