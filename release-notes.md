@@ -1,5 +1,13 @@
 # Sürüm notları
 
+## 1.1.1
+- **Güvenlik denetimi düzeltmeleri:** 1.1'in kapsamlı güvenlik denetiminde bulunan 11 sorunun hepsi kapatıldı. Şifreleme katmanı denetimde kırılamamıştı; düzeltmeler eşleştirme ve ağ tarafında.
+- **Kodla eşleştirme artık SPAKE2 ile:** 6 haneli kod ağdan geçmez ve araya giren biri onu kayıttan çözemez. Kod 10 kez yanlış girilirse pencere kilitlenir. Kodla eşleştirmek için iki cihaz da 1.1.1 olmalı; QR ile eşleştirme her sürümde çalışır.
+- **Cihaz adresi yalnız doğrulanınca değişir:** Aynı Wi-Fi'deki biri, sahte duyuruyla trafiği kendine çekemez.
+- **Bekleyen mesajlar kaybolmaz:** Kapalı cihaza gönderilen metin artık 3 güne kadar teslim edilir (önce 15 dakikadan geç gelenler sessizce düşüyordu).
+- **Daha güvenli dosya adları:** Uzantıyı ters gösteren görünmez karakterler silinir. Bilgisayarda yalnız belge ve resimler uzaktan yazdırılabilir.
+- **Web sayfaları Köprü'ye hiç istek gönderemez;** yakındakilerde eşleşmemiş cihazlar ve eşleşmiş bir cihazın adını kullananlar ayrıca işaretlenir.
+
 ## 1.1.0
 - **Beş katmanlı anahtar:** Her bağlantının anahtarı artık dört ayrı yöntemin birlikte sonucu: X25519 + ML-KEM-1024 + FrodoKEM-1344 + HQC. Kalıcı eşleşme sırrı da iki cihaz aynı Wi-Fi'deyken bir kez Classic McEliece ile güçlendirilir. Bulmak için hepsinin birden kırılması gerekir.
 - **İki kat şifreleme:** Dosyalar, metinler ve komutlar önce ChaCha20-Poly1305, sonra AES-256-GCM ile, iki ayrı anahtarla şifrelenir. AES, işletim sisteminin kendi şifreleme motoruyla (Windows CNG, Android) ve işlemcinin AES donanımıyla çalışır.
