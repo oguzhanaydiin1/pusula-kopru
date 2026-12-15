@@ -198,8 +198,13 @@ class _HomeTab extends StatelessWidget {
 
   Future<void> _print(BuildContext context, Peer p) async {
     final r = await FilePicker.platform.pickFiles(allowMultiple: true);
-    final paths = r?.files.map((f) => f.path).whereType<String>().toList() ?? const <String>[];
-    if (paths.isEmpty || !context.mounted) return;
+    final all = r?.files.map((f) => f.path).whereType<String>().toList() ?? const <String>[];
+    if (all.isEmpty || !context.mounted) return;
+    final paths = all.where((e) => Kopru.canPrint(e.split('/').last)).toList();
+    if (paths.length < all.length) {
+      showSnack(context, L('Yalnız belge ve resimler yazdırılabilir; {0} dosya atlandı', [all.length - paths.length]));
+    }
+    if (paths.isEmpty) return;
     final batch = Kopru.i.printOnComputer(p, paths);
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => SendingScreen(batch: batch, title: L('Bilgisayarda yazdır'))));
   }

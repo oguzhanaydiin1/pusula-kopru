@@ -64,6 +64,12 @@ class Peer {
 
   // Çalışırken
   DateTime? lastSeen;
+
+  /// Keşif paketinden öğrenilen ama henüz doğrulanmamış adresler (adres → kapı). Bu paketler
+  /// şifresiz olduğu için aynı ağdaki herkes gönderebilir; bir adres ancak oradaki cihaz
+  /// oturum anahtarıyla yanıt verince [addrs]'a geçer.
+  final Map<String, int> candidates = {};
+  DateTime? lastVerify;
   int? battery;
   bool charging = false;
 

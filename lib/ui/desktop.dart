@@ -799,7 +799,8 @@ class _PairDialogState extends State<PairDialog> {
     _tick = Timer.periodic(Duration(seconds: 1), (_) {
       if (!mounted) return;
       final s = k.pairSession;
-      if (s == null || s.expired) {
+      // Kod kilitlendiyse kendiliğinden yeni kod açılmaz; kullanıcı "Yeni kod" demeli
+      if (s == null || (s.expired && !s.locked)) {
         k.openPairing().then((q) {
           if (mounted) setState(() => _qr = q);
         });
@@ -842,6 +843,17 @@ class _PairDialogState extends State<PairDialog> {
             ),
           ),
           SizedBox(height: 20),
+          if (s != null && s.locked) ...[
+            Text(L('Kod çok kez yanlış girildiği için kapatıldı. Bu sen değilsen aynı Wi-Fi\'de biri deniyor olabilir; QR ile eşleştir.'),
+                style: oaBody(14, color: OA.danger, height: 1.4)),
+            SizedBox(height: 8),
+            OutlinedButton(
+              onPressed: () => k.openPairing().then((q) {
+                if (mounted) setState(() => _qr = q);
+              }),
+              child: Text(L('Yeni kod al')),
+            ),
+          ] else ...[
           Text(L('Kamera yoksa telefonda "Kodla eşleştir"e bas ve şunu gir:'), style: oaBody(14, color: OA.muted)),
           SizedBox(height: 8),
           Row(children: [
@@ -850,6 +862,7 @@ class _PairDialogState extends State<PairDialog> {
             Spacer(),
             Text('${left ~/ 60}:${(left % 60).toString().padLeft(2, '0')}', style: oaBody(13, color: OA.faint)),
           ]),
+          ],
           SizedBox(height: 8),
           Text(L('Windows "erişime izin ver" diye sorarsa izin ver; yoksa telefon bilgisayarı göremez.'),
               style: oaBody(13, color: OA.faint, height: 1.4)),

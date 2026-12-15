@@ -353,7 +353,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
     final bt = k.bt.devices.values.toList();
     final blips = <RadarBlip>[
       for (final d in lan)
-        RadarBlip(id: d.id, label: d.name, sub: L('Aynı Wi-Fi'), bearing: _hashBearing(d.id), range: 0.45, onTap: () => _sendLan(d)),
+        RadarBlip(id: d.id, label: d.name, sub: k.looksLikePaired(d.name) ? L('Eşleşmemiş!') : L('Aynı Wi-Fi'), bearing: _hashBearing(d.id), range: 0.45, onTap: () => _sendLan(d)),
       for (final d in bt)
         RadarBlip(id: d.id, label: d.name, sub: L('Bluetooth'), bearing: d.bearing, range: 0.68, onTap: () => _sendBt(d)),
     ];
@@ -393,7 +393,9 @@ class _NearbyScreenState extends State<NearbyScreen> {
               ListTile(
                 leading: IconBox(d.platform == 'android' ? Icons.smartphone_outlined : Icons.computer_outlined),
                 title: Text(d.name, style: oaBody(15, weight: FontWeight.w600)),
-                subtitle: Text(L('Aynı Wi-Fi'), style: oaBody(13, color: OA.muted)),
+                subtitle: k.looksLikePaired(d.name)
+                    ? Text(L('Eşleşmemiş · eşleşmiş bir cihazın adını kullanıyor'), style: oaBody(13, color: OA.danger))
+                    : Text(L('Aynı Wi-Fi · eşleşmemiş'), style: oaBody(13, color: OA.muted)),
                 trailing: Icon(Icons.chevron_right, color: OA.muted),
                 onTap: () => _sendLan(d),
               ),
@@ -401,7 +403,9 @@ class _NearbyScreenState extends State<NearbyScreen> {
               ListTile(
                 leading: IconBox(Icons.smartphone_outlined),
                 title: Text(d.name, style: oaBody(15, weight: FontWeight.w600)),
-                subtitle: Text(L('Bluetooth · internetsiz'), style: oaBody(13, color: OA.muted)),
+                subtitle: k.looksLikePaired(d.name)
+                    ? Text(L('Eşleşmemiş · eşleşmiş bir cihazın adını kullanıyor'), style: oaBody(13, color: OA.danger))
+                    : Text(L('Bluetooth · internetsiz · eşleşmemiş'), style: oaBody(13, color: OA.muted)),
                 trailing: Icon(Icons.chevron_right, color: OA.muted),
                 onTap: () => _sendBt(d),
               ),

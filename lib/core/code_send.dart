@@ -463,7 +463,7 @@ class CodeReceive extends ChangeNotifier {
       failed++;
       return;
     }
-    if (meta['id']?.toString() != id) return;
+    if (meta['id']?.toString() != id || !Kopru.validTransferId(id)) return;
     ids.add(id);
     final url = Uri.parse('$kRelayBase/v1/kopru/file/$_box/$id');
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);

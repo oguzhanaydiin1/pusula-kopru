@@ -620,6 +620,14 @@ Future<void> showOfferDialog(BuildContext context, NearOffer o) async {
       content: SizedBox(
         width: 380,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (Kopru.i.looksLikePaired(o.name)) ...[
+            Text(L('Dikkat: bu, eşleşmiş cihazın değil. Eşleşmemiş bir cihaz aynı adı kullanıyor.'),
+                style: oaBody(14, color: OA.danger, weight: FontWeight.w600, height: 1.4)),
+            SizedBox(height: 8),
+          ] else ...[
+            Text(L('Eşleşmemiş cihaz'), style: oaBody(13, color: OA.muted)),
+            SizedBox(height: 4),
+          ],
           Text(L('{0} öğe · {1}', [o.files.length, formatSize(o.total)]), style: oaBody(15, weight: FontWeight.w600)),
           SizedBox(height: 6),
           if (o.files.any((f) => f.isNotEmpty))

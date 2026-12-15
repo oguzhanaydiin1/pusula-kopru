@@ -21,7 +21,7 @@ import 'native.dart';
 import 'notifier.dart';
 import 'pq.dart';
 import 'relay.dart';
-import 'spake2.dart';
+import 'guard.dart';
 import 'win_input.dart';
 import 'words.dart';
 
@@ -44,9 +44,10 @@ class PairSession {
   final dynamic keyPair; // SimpleKeyPair
   final Uint8List pub;
   final Uint8List token;
-  String code;
+  final String code;
   final DateTime expires;
-  int attempts = 0;
+  late final CodeGate gate = CodeGate(code);
+  bool get locked => gate.locked;
   bool get expired => DateTime.now().isAfter(expires);
 }
 
@@ -144,8 +145,9 @@ class Kopru extends ChangeNotifier {
   int port = kPort;
   RawDatagramSocket? _udp;
   Timer? _announceTimer, _statusTimer, _clipTimer, _probeTimer;
-  final _recentNonces = <String>{};
-  final _nonceOrder = <String>[];
+  /// Yeniden oynatmaya karşı: görülen ileti kimlikleri (bkz. guard.dart)
+  late final _nonces = NonceGuard(onDirty: () => _nonceSave ??= Timer(const Duration(seconds: 2), _saveNonces));
+  Timer? _nonceSave;
   bool started = false;
   String? startError;
 
@@ -183,6 +185,7 @@ class Kopru extends ChangeNotifier {
     if (started) return;
     started = true;
     _prefs = await SharedPreferences.getInstance();
+    _loadNonces();
     myId = _prefs.getString('id') ?? '';
     if (myId.isEmpty) {
       myId = b64u(randomBytes(12));
@@ -340,7 +343,7 @@ class Kopru extends ChangeNotifier {
         return;
       }
       final m = o.m;
-      if (!_fresh(m)) return;
+      if (!_fresh(m, queued: const {'text', 'unpair'}.contains(m['t']))) return;
       if (m['resync'] == true) {
         p.dropSessions();
         return;
@@ -562,14 +565,20 @@ class Kopru extends ChangeNotifier {
   Future<void> _handle(HttpRequest req) async {
     try {
       final path = req.uri.path;
+      if (fromBrowser(req.headers, req.method)) {
+        await _readAll(req, 1 << 16).catchError((_) => Uint8List(0));
+        return await _reply(req, 403);
+      }
       if (req.method == 'GET' && path == '/v1/hello') {
-        return await _replyJson(req, {'k': _kMagic, 'id': myId, 'n': myName, 'p': platform, 'v': appVersion});
+        // Sürüm söylenmez: ağdaki birinin eski sürümleri seçip hedef almasını kolaylaştırmasın
+        return await _replyJson(req, {'k': _kMagic, 'id': myId, 'n': myName, 'p': platform});
       }
       if (req.method == 'GET' && path == '/v1/pair/info') {
         final s = pairSession;
         if (s == null || s.expired) return await _reply(req, 404);
-        return await _replyJson(req, {'id': myId, 'n': myName, 'p': platform, 'pub': b64u(s.pub)});
+        return await _replyJson(req, {'id': myId, 'n': myName, 'p': platform, 'pub': b64u(s.pub), 'spake': 1});
       }
+      if (req.method == 'POST' && path == '/v1/pair/code') return await _handlePairCode(req);
       if (req.method == 'POST' && path == '/v1/pair') return await _handlePair(req);
       if (path.startsWith('/v1/local/')) return await _handleLocal(req, path);
       if (req.method == 'POST' && path == '/v1/near/offer') return await _handleOffer(req);
@@ -662,23 +671,39 @@ class Kopru extends ChangeNotifier {
     return true;
   }
 
-  /// Aynı ileti ikinci kez (araya giren biri tarafından) gönderilemesin.
-  bool _fresh(Map<String, dynamic> m) {
-    final ts = (m['ts'] as num?)?.toInt() ?? 0;
-    final n = m['n']?.toString() ?? '';
-    if (n.isEmpty) return false;
-    if ((DateTime.now().millisecondsSinceEpoch - ts).abs() > 15 * 60 * 1000) return false;
-    if (_recentNonces.contains(n)) return false;
-    _recentNonces.add(n);
-    _nonceOrder.add(n);
-    if (_nonceOrder.length > 2000) _recentNonces.remove(_nonceOrder.removeAt(0));
-    return true;
+  /// Aynı ileti ikinci kez (araya giren biri tarafından) gönderilemesin. [queued]: ileti sunucuda
+  /// beklemiş olabilir, o yüzden 3 güne kadar eski olabilir.
+  bool _fresh(Map<String, dynamic> m, {bool queued = false}) => _nonces.fresh(m, isQueued: queued);
+
+  void _loadNonces() => _nonces.load(_prefs.getString('nonces'));
+
+  Future<void> _saveNonces() async {
+    _nonceSave = null;
+    try {
+      await _prefs.setString('nonces', _nonces.save());
+    } catch (_) {}
   }
 
   Map<String, dynamic> _stamp(Map<String, dynamic> m) =>
       {...m, 'ts': DateTime.now().millisecondsSinceEpoch, 'n': b64u(randomBytes(12))};
 
+  /// Doğrulanmamış adresleri şifreli bir yoklamayla dener (en çok 10 saniyede bir).
+  Future<void> _verifyPeer(Peer p) async {
+    final now = DateTime.now();
+    if (p.candidates.isEmpty) return;
+    if (p.lastVerify != null && now.difference(p.lastVerify!) < const Duration(seconds: 10)) return;
+    p.lastVerify = now;
+    try {
+      final key = await _wireKey(p);
+      if (key == null) return;
+      await _sendWith(p, {'t': 'ping'}, key, lanOnly: true, replyTimeout: const Duration(seconds: 3));
+    } catch (_) {}
+  }
+
+  /// Yalnız doğrulanmış bir yanıttan ya da açılabilen bir iletiden sonra çağrılır.
   void _seen(Peer p, String? addr, int? port) {
+    final wasOnline = p.lanOnline;
+    if (addr != null) p.candidates.remove(addr);
     p.lastSeen = DateTime.now();
     if (port != null && port > 0) p.port = port;
     if (addr != null && addr.isNotEmpty && !addr.startsWith('127.')) {
@@ -688,6 +713,10 @@ class Kopru extends ChangeNotifier {
         if (p.addrs.length > 6) p.addrs = p.addrs.sublist(0, 6);
         _savePeers();
       }
+    }
+    if (!wasOnline && addr != null && isPhone) {
+      sendStatus(only: p);
+      if (p.id == backupPeerId || backupPeerId == null) Future.delayed(const Duration(seconds: 5), runBackup);
     }
     notifyListeners();
   }
@@ -953,7 +982,7 @@ class Kopru extends ChangeNotifier {
         final v = visible[id];
         final pub = unb64u(open);
         if (v == null || !sameBytes(v.pub ?? Uint8List(0), pub)) {
-          visible[id] = NearbyDevice(id, j['n']?.toString() ?? 'Cihaz', j['p']?.toString() ?? '', d.address.address, port,
+          visible[id] = NearbyDevice(id, _short(j['n']?.toString() ?? 'Cihaz', 40), j['p']?.toString() ?? '', d.address.address, port,
               DateTime.now(), pub: pub);
           notifyListeners();
         } else {
@@ -967,18 +996,24 @@ class Kopru extends ChangeNotifier {
       }
       final peer = peerById(id);
       if (peer != null) {
-        final wasOnline = peer.lanOnline;
-        _seen(peer, d.address.address, port);
-        if (!wasOnline && isPhone) {
-          sendStatus(only: peer);
-          if (peer.id == backupPeerId || backupPeerId == null) Future.delayed(const Duration(seconds: 5), runBackup);
+        // Paket şifresiz: adresi hemen kabul etmeyiz. Zaten doğrulanmış adresten geliyorsa yalnız
+        // "görüldü" tazelenir; yeni bir adresse aday olur ve şifreli bir yoklamayla doğrulanır.
+        final addr = d.address.address;
+        if (peer.lanOnline && peer.addrs.isNotEmpty && peer.addrs.first == addr && peer.port == port) {
+          peer.lastSeen = DateTime.now();
+        } else {
+          if (peer.candidates.length >= 4 && !peer.candidates.containsKey(addr)) {
+            peer.candidates.remove(peer.candidates.keys.first);
+          }
+          peer.candidates[addr] = port;
+          _verifyPeer(peer);
         }
         return;
       }
       if (j['pair'] == true) {
         final n = nearby[id];
         if (n == null) {
-          nearby[id] = NearbyDevice(id, j['n']?.toString() ?? 'Cihaz', j['p']?.toString() ?? '', d.address.address, port,
+          nearby[id] = NearbyDevice(id, _short(j['n']?.toString() ?? 'Cihaz', 40), j['p']?.toString() ?? '', d.address.address, port,
               DateTime.now());
         } else {
           n
@@ -1063,8 +1098,9 @@ class Kopru extends ChangeNotifier {
       if (p.lanOnline) continue;
       final addr = await _reachable(p, timeout: const Duration(milliseconds: 1500));
       if (addr != null) {
-        _seen(p, addr, null);
-        if (isPhone) sendStatus(only: p);
+        // /v1/hello şifresiz: yanıt vereni aday say, şifreli yoklamayla doğrula
+        p.candidates.putIfAbsent(addr, () => p.port);
+        await _verifyPeer(p);
       }
     }
     notifyListeners(); // "Bağlı" yazısı süre dolunca da güncellensin
@@ -1110,6 +1146,7 @@ class Kopru extends ChangeNotifier {
     final kp = await PairCrypto.newKeyPair();
     final pub = await PairCrypto.publicBytes(kp);
     pairSession = PairSession(kp, pub, randomBytes(16), _newCode(), DateTime.now().add(const Duration(minutes: 5)));
+    _lockNoticed = false;
     _announce();
     notifyListeners();
     return pairingQr();
@@ -1142,6 +1179,31 @@ class Kopru extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Kodla eşleştirmenin ilk adımı: SPAKE2 (RFC 9382). 6 haneli kod hiçbir zaman ağdan geçmez,
+  /// kodun izi de geçmez; araya giren biri yalnız tek bir canlı tahmin hakkı kazanır.
+  Future<void> _handlePairCode(HttpRequest req) async {
+    final s = pairSession;
+    final body = await _readAll(req, 16 * 1024);
+    if (s == null || s.expired) return _reply(req, 404);
+    final j = jsonDecode(utf8.decode(body));
+    if (j is! Map) return _reply(req, 400);
+    try {
+      return await _replyJson(req, await s.gate.start(Map<String, dynamic>.from(j)));
+    } on GateError catch (e) {
+      if (e.error == 'kilit') _lockPairing(s);
+      return _replyJson(req, {'error': e.error}, e.status);
+    }
+  }
+
+  bool _lockNoticed = false;
+  void _lockPairing(PairSession s) {
+    s.gate.lock();
+    if (_lockNoticed) return;
+    _lockNoticed = true;
+    _emit(KopruEvent('error', text: L('Kod çok kez yanlış girildi; eşleştirme penceresi kilitlendi. Yeniden açarak yeni kod alabilirsin.')));
+    notifyListeners();
+  }
+
   Future<void> _handlePair(HttpRequest req) async {
     final s = pairSession;
     final body = await _readAll(req, 64 * 1024);
@@ -1150,15 +1212,23 @@ class Kopru extends ChangeNotifier {
     final mode = j['mode']?.toString() ?? 'qr';
     final clientPub = unb64u(j['pub'] as String);
     final proof = unb64u(j['proof'] as String);
-    final auth = mode == 'code' ? Uint8List.fromList(utf8.encode(s.code)) : s.token;
+    final Uint8List auth;
+    if (mode == 'qr') {
+      auth = s.token;
+    } else if (mode == 'spake') {
+      // Kodla eşleştirme: anahtar SPAKE2'den gelir; telefon da kodu bildiğini onaylamalı
+      final key = s.gate.finish(j['sid']?.toString(), j['confirm']?.toString());
+      if (key == null) {
+        if (s.gate.locked) _lockPairing(s);
+        return _replyJson(req, {'error': s.gate.locked ? 'kilit' : 'code'}, 403);
+      }
+      auth = key;
+    } else {
+      // 1.1 ve öncesinin kodla eşleştirmesi (kod, kanıttan çevrim dışı bulunabiliyordu): artık kabul edilmez
+      return _replyJson(req, {'error': 'surum'}, 426);
+    }
     final expected = await PairCrypto.proof(auth, 'kopru-pair-1', clientPub, s.pub);
     if (!sameBytes(expected, proof)) {
-      s.attempts++;
-      if (mode == 'code' && s.attempts >= 3) {
-        s.code = _newCode(); // tahmin etmeyi zorlaştır
-        s.attempts = 0;
-        notifyListeners();
-      }
       return _replyJson(req, {'error': 'code'}, 403);
     }
     final key = await PairCrypto.derive(s.keyPair, clientPub, auth);
@@ -1205,7 +1275,8 @@ class Kopru extends ChangeNotifier {
     return _pairWith(addr, port, pub, token, 'qr');
   }
 
-  /// Telefon: yakındaki bilgisayarı seçip 6 haneli kodu girince.
+  /// Telefon: yakındaki bilgisayarı seçip 6 haneli kodu girince. SPAKE2 ile: kod ağdan geçmez,
+  /// araya giren biri onu kayıttan çözemez.
   Future<Peer> pairWithCode(NearbyDevice d, String code) async {
     final c = code.replaceAll(RegExp(r'\D'), '');
     if (c.length != 6) throw KopruError(L('Kod 6 haneli olmalı.'));
@@ -1217,10 +1288,42 @@ class Kopru extends ChangeNotifier {
     }
     if (r.statusCode != 200) throw KopruError(L('Bilgisayarda eşleştirme penceresi kapanmış.'));
     final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map;
-    return _pairWith(d.address, d.port, unb64u(j['pub'] as String), Uint8List.fromList(utf8.encode(c)), 'code');
+    if (j['spake'] == null) {
+      throw KopruError(L('Bilgisayardaki Pusula Köprü eski. Güncelle ya da QR koduyla eşleştir.'));
+    }
+    final serverPub = unb64u(j['pub'] as String);
+    Future<Map<String, dynamic>> post(Map<String, dynamic> body) async {
+      final http.Response r2;
+      try {
+        r2 = await http
+            .post(Uri.http('${d.address}:${d.port}', '/v1/pair/code'),
+                headers: {'content-type': 'application/json'}, body: jsonEncode(body))
+            .timeout(const Duration(seconds: 8));
+      } catch (_) {
+        throw KopruError(L('Bilgisayara ulaşılamadı.'));
+      }
+      if (r2.statusCode == 403) {
+        throw KopruError(L('Kod çok kez yanlış girildi. Bilgisayarda eşleştirme penceresini kapatıp yeniden aç.'));
+      }
+      if (r2.statusCode == 404) throw KopruError(L('Bilgisayarda eşleştirme penceresi kapanmış.'));
+      if (r2.statusCode != 200) throw KopruError(L('Eşleştirme başarısız oldu.'));
+      return Map<String, dynamic>.from(jsonDecode(utf8.decode(r2.bodyBytes)) as Map);
+    }
+
+    final Uint8List key;
+    final Map<String, dynamic> extra;
+    try {
+      (key, extra) = await codeClient(c, post);
+    } on CodeWrong {
+      throw KopruError(L('Kod yanlış. Bilgisayardaki kodu tekrar gir.'));
+    } on FormatException {
+      throw KopruError(L('Eşleştirme başarısız oldu.'));
+    }
+    return _pairWith(d.address, d.port, serverPub, key, 'spake', extra: extra);
   }
 
-  Future<Peer> _pairWith(String addr, int port, Uint8List serverPub, Uint8List auth, String mode) async {
+  Future<Peer> _pairWith(String addr, int port, Uint8List serverPub, Uint8List auth, String mode,
+      {Map<String, dynamic> extra = const {}}) async {
     final kp = await PairCrypto.newKeyPair();
     final pub = await PairCrypto.publicBytes(kp);
     final proof = await PairCrypto.proof(auth, 'kopru-pair-1', pub, serverPub);
@@ -1237,13 +1340,17 @@ class Kopru extends ChangeNotifier {
                 'port': this.port,
                 'pub': b64u(pub),
                 'proof': b64u(proof),
+                ...extra,
               }))
           .timeout(const Duration(seconds: 8));
     } catch (_) {
       throw KopruError(L('Bilgisayara ulaşılamadı.'));
     }
     if (r.statusCode == 403) {
-      throw KopruError(mode == 'code' ? L('Kod yanlış. Bilgisayardaki kodu tekrar gir.') : L('Kod geçersiz, bilgisayarda yeni kod aç.'));
+      throw KopruError(mode == 'spake' ? L('Kod yanlış. Bilgisayardaki kodu tekrar gir.') : L('Kod geçersiz, bilgisayarda yeni kod aç.'));
+    }
+    if (r.statusCode == 426) {
+      throw KopruError(L('Bilgisayardaki Pusula Köprü eski. Güncelle ya da QR koduyla eşleştir.'));
     }
     if (r.statusCode == 404) throw KopruError(L('Bilgisayarda eşleştirme penceresi kapanmış.'));
     if (r.statusCode != 200) throw KopruError(L('Eşleştirme başarısız oldu.'));
@@ -1330,18 +1437,19 @@ class Kopru extends ChangeNotifier {
     if (rid != null) m = {...m, 'rid': rid};
     final body = await key.sealJson(_stamp(m));
     final tried = <String>{};
-    Future<Map<String, dynamic>?> tryAddr(String a) async {
+    Future<Map<String, dynamic>?> tryAddr(String a, {int? toPort, Duration? timeout}) async {
       tried.add(a);
       try {
         final r = await http
-            .post(Uri.http('$a:${p.port}', '/v1/msg'),
+            .post(Uri.http('$a:${toPort ?? p.port}', '/v1/msg'),
                 headers: {'x-k-from': myId, 'x-k-port': '$port', 'content-type': 'application/octet-stream'},
                 body: body)
-            .timeout(lanOnly ? replyTimeout : const Duration(seconds: 6));
+            .timeout(timeout ?? (lanOnly ? replyTimeout : const Duration(seconds: 6)));
         if (r.statusCode == 403 && stale != null) stale[0] = true;
         if (r.statusCode != 200) return null;
-        _seen(p, a, null);
-        return await key.openJson(r.bodyBytes);
+        final out = await key.openJson(r.bodyBytes); // açılabiliyorsa karşıdaki gerçekten o cihaz
+        _seen(p, a, toPort);
+        return out;
       } catch (_) {
         return null;
       }
@@ -1353,6 +1461,13 @@ class Kopru extends ChangeNotifier {
       // Aynı ağda görülüyor: doğrudan
       final r = await tryAddr(p.addrs.first);
       if (r != null) return r;
+    }
+    // Keşif paketinden gelen, doğrulanmamış adresler: yanıt şifreyle açılırsa adres kabul edilir
+    for (final c in p.candidates.entries.toList()) {
+      if (tried.contains(c.key)) continue;
+      final r = await tryAddr(c.key, toPort: c.value, timeout: const Duration(seconds: 2));
+      if (r != null) return r;
+      p.candidates.remove(c.key);
     }
     if (!(relayReady && p.relayOnline)) {
       // Sunucuda görünmüyor: bilinen yerel adresleri hızlıca (aynı anda) dene
@@ -1858,7 +1973,7 @@ class Kopru extends ChangeNotifier {
       id: b64u(randomBytes(9)),
       name: _short((j['n']?.toString() ?? 'Cihaz').trim(), 40),
       platform: j['p']?.toString() ?? '',
-      files: ((j['files'] as List?) ?? const []).map((e) => e.toString()).take(500).toList(),
+      files: ((j['files'] as List?) ?? const []).map((e) => safeName(e.toString())).take(500).toList(),
       total: (j['total'] as num?)?.toInt() ?? 0,
       sas: await _sas(key),
       key: key,
@@ -1885,7 +2000,18 @@ class Kopru extends ChangeNotifier {
 
   final _offerAnswers = <String, Completer<bool>>{};
 
-  static String _short(String s, int n) => s.length <= n ? s : s.substring(0, n);
+  /// Ağdan gelen bir cihaz adını gösterilecek hale getirir: yön değiştiren/görünmez karakterler silinir.
+  static String _short(String s, int n) {
+    final c = cleanLabel(s);
+    return c.length <= n ? c : c.substring(0, n);
+  }
+
+  /// Eşleşmemiş bir cihaz, eşleşmiş bir cihazın adını mı kullanıyor? (Ad herkesçe seçilebilir;
+  /// yakındakiler listesinde ve teklif penceresinde uyarı gösterilir.)
+  bool looksLikePaired(String name) {
+    final n = cleanLabel(name).toLowerCase();
+    return n.isNotEmpty && (peers.any((p) => p.name.toLowerCase() == n) || n == myName.toLowerCase());
+  }
 
   void answerOffer(NearOffer o, bool accept) {
     if (o.btId != null) return bt.answer(o, accept);
@@ -2306,15 +2432,10 @@ class Kopru extends ChangeNotifier {
   /// Windows'ta gelen dosyaların klasörü.
   Future<String> downloadsFolder() async => (await _incomingDir()).path;
 
-  String _safeName(String n) {
-    var s = n.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_').trim();
-    if (s.isEmpty || s == '.' || s == '..') s = 'dosya';
-    if (s.length > 150) {
-      final dot = s.lastIndexOf('.');
-      s = dot > 0 && s.length - dot < 12 ? s.substring(0, 140) + s.substring(dot) : s.substring(0, 150);
-    }
-    return s;
-  }
+  String _safeName(String n) => safeName(n);
+
+  /// Aktarım kimliği yalnız base64url karakterlerinden oluşabilir (bkz. guard.dart).
+  static bool validTransferId(String id) => guardValidId(id);
 
   File _unique(Directory dir, String name) {
     var f = File('${dir.path}${Platform.pathSeparator}$name');
@@ -2352,7 +2473,7 @@ class Kopru extends ChangeNotifier {
   Future<void> _receiveRelayed(Peer peer, Map<String, dynamic> m, PairKey key) async {
     final link = _relays[peer.id];
     final id = m['id']?.toString() ?? '';
-    if (link == null || id.isEmpty) return;
+    if (link == null || !validTransferId(id)) return;
     final Map<String, dynamic> meta;
     try {
       meta = await key.openJson(unb64u(m['meta']?.toString() ?? ''));
@@ -2381,7 +2502,11 @@ class Kopru extends ChangeNotifier {
   }
 
   Future<bool> _receiveStream(Stream<List<int>> stream, Peer peer, Map<String, dynamic> meta, {bool relay = false}) async {
-    final id = meta['id'].toString();
+    final id = meta['id']?.toString() ?? '';
+    if (!validTransferId(id)) {
+      await stream.drain<void>().catchError((_) {});
+      return false;
+    }
     final name = _safeName(meta['name']?.toString() ?? 'dosya');
     // Klasör gönderimi: alt klasörler (güvenli adlarla, en fazla 8 düzey)
     final sub = (meta['dir']?.toString() ?? '')
@@ -2526,7 +2651,7 @@ class Kopru extends ChangeNotifier {
     ));
     // Yazdırma yalnız eşleşmiş ve bilgisayarı yönetme izni olan cihazdan
     final mayPrint = peer.control && peers.any((x) => x.id == peer.id);
-    if (location != null && meta['print'] == true && Platform.isWindows && mayPrint) {
+    if (location != null && meta['print'] == true && Platform.isWindows && mayPrint && canPrint(name)) {
       // Telefondan "Bilgisayarda yazdır": varsayılan uygulamanın yazdır komutu
       final ok = await _printFile(location);
       await Notifier.show(ok ? L('Yazdırılıyor') : L('Yazdırılamadı'), name, always: true);
@@ -2563,7 +2688,10 @@ class Kopru extends ChangeNotifier {
     });
   }
 
+  static bool canPrint(String name) => guardCanPrint(name);
+
   Future<bool> _printFile(String path) async {
+    if (!canPrint(path)) return false;
     try {
       final esc = path.replaceAll("'", "''");
       final r = await Process.run('powershell', [
