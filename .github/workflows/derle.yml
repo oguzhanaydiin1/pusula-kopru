@@ -195,6 +195,20 @@ jobs:
           name: Pusula-Kopru-Android
           path: Pusula-Kopru-Android.apk
 
+      # SMS'li ayrı APK (yalnız deneme dosyası; sürüme eklenmez). Play Protect, Play dışından kurulan
+      # ve SMS izni isteyen uygulamaları engelleyebildiği için standart APK'da SMS izni yok.
+      - name: SMS'li APK
+        run: |
+          KOPRU_SMS=1 python3 scripts/android_ayarla.py
+          grep -q 'android.permission.READ_SMS' android/app/src/main/AndroidManifest.xml
+          flutter build apk --release --dart-define=APP_VERSION=${{ steps.ver.outputs.v }}
+          cp build/app/outputs/flutter-apk/app-release.apk Pusula-Kopru-Android-SMS.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pusula-Kopru-Android-SMS
+          path: Pusula-Kopru-Android-SMS.apk
+
   yayinla:
     name: İmzala ve yayınla
     needs: [windows, android]

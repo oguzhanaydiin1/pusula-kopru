@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import 'sms_ui.dart';
 import 'trust_ui.dart';
 
 import '../l10n.dart';
@@ -437,6 +438,14 @@ class _DesktopHomeState extends State<DesktopHome> {
             icon: Icon(Icons.photo_library_outlined, size: 18),
             label: Text(L('Telefonun dosyaları')),
           ),
+          if (p.smsOk) ...[
+            SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () => showDialog(context: context, builder: (_) => SmsDialog(peer: p)),
+              icon: Icon(Icons.sms_outlined, size: 18),
+              label: Text(L('Mesajlar')),
+            ),
+          ],
           if ((k.backupReceived[p.id] ?? 0) > 0) ...[
             SizedBox(height: 10),
             InkWell(

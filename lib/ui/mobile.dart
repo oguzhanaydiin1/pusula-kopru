@@ -762,7 +762,15 @@ class _SettingsTabState extends State<_SettingsTab> with WidgetsBindingObserver 
                     )
                   : SizedBox.shrink(),
             ),
-          SizedBox(height: 16),
+          if (k.smsSupported) ...[
+            SizedBox(height: 16),
+            _switchRow(
+              L('Bilgisayar SMS\'lerimi okuyup gönderebilsin'),
+              L('Eşleşmiş bilgisayardan SMS\'lerini okuyup yanıtlayabilirsin. Mesajlar bilgisayarda saklanmaz.'),
+              k.smsAllowed,
+              (v) => k.setSmsAllowed(v),
+            ),
+          ],          SizedBox(height: 16),
           _switchRow(
             L('Telefonu bul: bilgisayar konumumu görebilsin'),
             L('Bilgisayardan "Telefonu bul" deyince telefonun konumu haritada görünür. Uygulama kapalıyken de çalışması için konum iznine "Her zaman izin ver" de.'),

@@ -112,6 +112,8 @@ class Kopru extends ChangeNotifier {
   // Bilgisayar: telefonlardan gelen yedek sayısı
   final backupReceived = <String, int>{};
   bool browseAllowed = true; // bilgisayar bu telefonun fotoğraflarına göz atabilsin
+  bool smsAllowed = false; // bilgisayar SMS'leri okuyup gönderebilsin (yalnız SMS'li APK'da)
+  bool smsSupported = false; // bu APK'da SMS izinleri var mı
 
   // Sağ tık menüsünden gelen dosyalar (Windows, "--send")
   List<String> pendingSend = const [];
@@ -217,6 +219,8 @@ class Kopru extends ChangeNotifier {
     final bl = _prefs.getInt('backupLast');
     if (bl != null) backupLast = DateTime.fromMillisecondsSinceEpoch(bl);
     browseAllowed = _prefs.getBool('browseAllowed') ?? true;
+    smsAllowed = _prefs.getBool('smsAllowed') ?? false;
+    if (Platform.isAndroid) unawaited(Native.smsAvailable().then((v) => smsSupported = v));
     locateAllowed = _prefs.getBool('locateAllowed') ?? false;
     autoLock = _prefs.getBool('autoLock') ?? false;
     autoWake = _prefs.getBool('autoWake') ?? false;
@@ -381,7 +385,7 @@ class Kopru extends ChangeNotifier {
   }
 
   /// Yanıt gerektiren iletiler: sunucu üzerinden de yanıt beklenir.
-  static const _needsReply = {'hs', 'mck', 'mlist', 'mthumb', 'mpull', 'notifReply', 'ping', 'locate', 'fileHave', 'flist', 'fpull', 'fdel'};
+  static const _needsReply = {'hs', 'mck', 'mlist', 'mthumb', 'mpull', 'notifReply', 'ping', 'locate', 'fileHave', 'flist', 'fpull', 'fdel', 'smsThreads', 'smsThread', 'smsSend'};
 
   /// Bağlantı yolu: arayüzde "Aynı Wi-Fi · doğrudan" ya da "İnternet üzerinden · şifreli"
   bool viaRelay(Peer p) => !p.lanOnline && p.relayOnline;
@@ -848,6 +852,7 @@ class Kopru extends ChangeNotifier {
         }
         if (m['battery'] is num) peer.battery = (m['battery'] as num).toInt();
         peer.charging = m['charging'] == true;
+        peer.smsOk = m['sms'] == true;
         _batteryAlert(peer);
         notifyListeners();
         return {'ok': true, ..._statusFields()};
@@ -965,6 +970,24 @@ class Kopru extends ChangeNotifier {
           if (paths.isNotEmpty) sendFiles(peer, paths, deleteAfter: true);
         }();
         return {'ok': true, 'n': wanted.length};
+      case 'smsThreads' || 'smsThread' || 'smsSend':
+        // SMS: yalnız telefonda "Bilgisayar SMS'lerimi okuyup gönderebilsin" açıksa
+        if (!isPhone || !smsSupported || !smsAllowed) return {'error': 'kapali'};
+        if (!await Native.smsPermission()) {
+          await Notifier.show(L('{0} SMS\'lerine bakmak istiyor', [peer.name]), L('Pusula Köprü\'yü açıp SMS iznini ver.'), always: true);
+          return {'error': 'izin'};
+        }
+        switch (m['t']) {
+          case 'smsThreads':
+            return {'items': await Native.smsThreads(((m['limit'] as num?)?.toInt() ?? 50).clamp(1, 200)) ?? []};
+          case 'smsThread':
+            return {'items': await Native.smsMessages((m['thread'] as num?)?.toInt() ?? -1, ((m['limit'] as num?)?.toInt() ?? 100).clamp(1, 500)) ?? []};
+          default:
+            final to = m['to']?.toString().trim() ?? '';
+            final body = m['body']?.toString() ?? '';
+            if (to.isEmpty || body.isEmpty || body.length > 2000 || !RegExp(r'^[+0-9 ()-]{2,30}$').hasMatch(to)) return {'error': 'bicim'};
+            return {'ok': await Native.smsSend(to, body)};
+        }
       case 'flist' || 'fpull' || 'fdel':
         // Telefonun bütün dosyaları: yalnız "Dosyalarıma bakılabilsin" açıksa ve "Tüm dosyalara erişim" verildiyse
         if (!isPhone || !browseAllowed) return {'error': 'kapali'};
@@ -1752,6 +1775,7 @@ class Kopru extends ChangeNotifier {
       ..._statusFields(),
       if (b != null && b.$1 >= 0) 'battery': b.$1,
       if (b != null) 'charging': b.$2,
+      if (smsSupported && smsAllowed) 'sms': true,
     };
     for (final p in only != null ? [only] : peers.where((p) => p.online).toList()) {
       final r = await _send(p, m);
@@ -2254,6 +2278,14 @@ class Kopru extends ChangeNotifier {
     }
   }
 
+  Future<void> setSmsAllowed(bool v) async {
+    smsAllowed = v;
+    await _prefs.setBool('smsAllowed', v);
+    if (v && !await Native.smsPermission()) await Native.smsRequest();
+    notifyListeners();
+    unawaited(sendStatus());
+  }
+
   Future<void> setBrowseAllowed(bool v) async {
     browseAllowed = v;
     await _prefs.setBool('browseAllowed', v);
@@ -2464,6 +2496,23 @@ class Kopru extends ChangeNotifier {
 
   Future<int> deletePhoneFiles(Peer p, List<String> paths) async =>
       ((await _send(p, {'t': 'fdel', 'paths': paths}))?['n'] as num?)?.toInt() ?? 0;
+
+  // ---------------------------------------------------------------- SMS (bilgisayardan)
+
+  Future<(List<Map<String, dynamic>>, String?)> smsThreads(Peer p) async {
+    final r = await _send(p, {'t': 'smsThreads', 'limit': 80});
+    if (r == null) return (<Map<String, dynamic>>[], 'baglanti');
+    if (r['error'] != null) return (<Map<String, dynamic>>[], r['error'].toString());
+    return ([for (final j in (r['items'] as List? ?? const [])) Map<String, dynamic>.from(j as Map)], null);
+  }
+
+  Future<List<Map<String, dynamic>>> smsThread(Peer p, int thread) async {
+    final r = await _send(p, {'t': 'smsThread', 'thread': thread, 'limit': 150});
+    return [for (final j in (r?['items'] as List? ?? const [])) Map<String, dynamic>.from(j as Map)];
+  }
+
+  Future<bool> smsSend(Peer p, String to, String body) async =>
+      (await _send(p, {'t': 'smsSend', 'to': to, 'body': body}))?['ok'] == true;
 
   // ---------------------------------------------------------------- kaybolma modu
 

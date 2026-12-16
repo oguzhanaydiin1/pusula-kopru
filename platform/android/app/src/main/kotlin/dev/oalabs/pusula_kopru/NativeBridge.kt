@@ -71,6 +71,19 @@ object NativeBridge {
                 "multicast" -> { acquireMulticast(); result.success(true) }
                 "ring" -> { ring(call.argument<String>("from") ?: "Bilgisayar"); result.success(true) }
                 "stopRing" -> { stopRing(); result.success(true) }
+                "smsAvailable" -> result.success(SmsAccess.available(app))
+                "smsPermission" -> result.success(SmsAccess.hasPermission(app))
+                "smsRequest" -> { SmsAccess.request(activityRef?.get()); result.success(activityRef?.get() != null) }
+                "smsThreads" -> bg(result) { if (SmsAccess.hasPermission(app)) SmsAccess.threads(app, call.argument<Int>("limit") ?: 50) else null }
+                "smsMessages" -> {
+                    val th = (call.argument<Number>("thread") ?: 0).toLong()
+                    bg(result) { if (SmsAccess.hasPermission(app)) SmsAccess.messages(app, th, call.argument<Int>("limit") ?: 100) else null }
+                }
+                "smsSend" -> {
+                    val to = call.argument<String>("to") ?: ""
+                    val body = call.argument<String>("body") ?: ""
+                    bg(result) { SmsAccess.hasPermission(app) && to.isNotBlank() && body.isNotBlank() && SmsAccess.send(app, to, body) }
+                }
                 "allFilesGranted" -> result.success(Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager())
                 "requestAllFiles" -> {
                     try {

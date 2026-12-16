@@ -62,6 +62,16 @@ class Native {
   static Future<void> ring(String from) => _call('ring', {'from': from});
   static Future<void> stopRing() => _call('stopRing');
 
+  /// SMS (yalnız KOPRU_SMS=1 ile derlenen APK'da)
+  static Future<bool> smsAvailable() async => (await _call<bool>('smsAvailable')) ?? false;
+  static Future<bool> smsPermission() async => (await _call<bool>('smsPermission')) ?? false;
+  static Future<void> smsRequest() => _call('smsRequest');
+  static Future<List<Map<String, dynamic>>?> smsThreads(int limit) async =>
+      (await _call<List>('smsThreads', {'limit': limit}))?.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  static Future<List<Map<String, dynamic>>?> smsMessages(int thread, int limit) async =>
+      (await _call<List>('smsMessages', {'thread': thread, 'limit': limit}))?.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  static Future<bool> smsSend(String to, String body) async => (await _call<bool>('smsSend', {'to': to, 'body': body})) ?? false;
+
   /// Telefonun bütün dosyalarına erişim (Android 11+: "Tüm dosyalara erişim" özel izni)
   static Future<bool> allFilesGranted() async => (await _call<bool>('allFilesGranted')) ?? false;
   static Future<void> requestAllFiles() => _call('requestAllFiles');

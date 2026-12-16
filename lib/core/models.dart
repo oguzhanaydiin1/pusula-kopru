@@ -81,6 +81,9 @@ class Peer {
   double lastSpeed = 0;
   int? lastRttMs;
 
+  /// Telefon SMS okuma/gönderme açık mı (telefonun durum iletisinden)
+  bool smsOk = false;
+
   /// Bu cihaz bilgisayarı yönetebilir mi (fare/klavye, medya tuşları, kilitle/uyut/kapat).
   /// Kullanıcı Windows'taki cihaz menüsünden kapatabilir.
   bool control = true;

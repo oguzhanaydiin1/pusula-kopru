@@ -89,6 +89,9 @@ SHARE_FILTERS = '''
 
 def manifest():
     s = open(MANIFEST, encoding='utf-8').read()
+    # SMS: yalnız KOPRU_SMS=1 ile derlenen ayrı APK'da (Play Protect, Play dışı uygulamada SMS iznine sert davranıyor)
+    if os.environ.get('KOPRU_SMS') == '1':
+        PERMS.extend(['android.permission.READ_SMS', 'android.permission.SEND_SMS', 'android.permission.READ_CONTACTS'])
     for p in PERMS:
         if p + '"' not in s:
             s = s.replace('<application', '<uses-permission android:name="%s"/>\n    <application' % p, 1)
