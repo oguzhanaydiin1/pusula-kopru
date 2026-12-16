@@ -162,7 +162,7 @@ jobs:
           mkdir -p ekran
           cek() { # cek <ad> <bölüm> <tel>
             rm -rf "$HOME/.local/share/pusula-kopru" "$HOME/.local/share/dev.oalabs.pusula_kopru" 2>/dev/null
-            KOPRU_EKRAN="$2" KOPRU_EKRAN_TEL="$3" timeout 40 xvfb-run -a -s "-screen 0 1280x900x24" bash -c \
+            KOPRU_EKRAN="$2" KOPRU_EKRAN_TEL="$3" LIBGL_ALWAYS_SOFTWARE=1 timeout 40 xvfb-run -a -s "-screen 0 1280x900x24 +extension GLX" dbus-run-session -- bash -c \
               "./pusula-kopru/pusula_kopru > /tmp/app-$1.log 2>&1 & p=\$!; sleep 22; import -window root ekran/$1.png; kill \$p" || true
             echo "--- $1"; tail -n 25 "/tmp/app-$1.log" || true
           }
