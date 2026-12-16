@@ -173,6 +173,11 @@ jobs:
           cek tel-kisayollar kisayollar 1
           for f in ekran/*.png; do convert "$f" -trim +repage "$f" || true; done
           ls -la ekran
+          # Günlüğe de yaz (yapıt indirilemeyen ortamlardan okunabilsin)
+          for f in ekran/*.png; do
+            n=$(basename "$f" .png); convert "$f" -quality 82 "/tmp/$n.jpg"
+            base64 -w0 "/tmp/$n.jpg" | fold -w 3000 | sed "s/^/EKRAN:$n:/"
+          done
       - uses: actions/upload-artifact@v4
         if: github.ref != 'refs/heads/main'
         with:
