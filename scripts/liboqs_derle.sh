@@ -89,8 +89,12 @@ case "$target" in
     ;;
   macos)
     # Apple Silicon ve Intel için ayrı ayrı derlenip tek (universal) dosyada birleştirilir
+    # DIST_BUILD macOS'ta "-mcpu=" bayrağıyla düşüyor: taşınabilir (generic) C kodu derlenir
+    mac=()
+    for x in "${common[@]}"; do [ "$x" = "-DOQS_DIST_BUILD=ON" ] || mac+=("$x"); done
+    mac+=(-DOQS_DIST_BUILD=OFF -DOQS_OPT_TARGET=generic)
     for arch in arm64 x86_64; do
-      cmake -S "$work" -B "$work/b-mac-$arch" "${common[@]}" \
+      cmake -S "$work" -B "$work/b-mac-$arch" "${mac[@]}" \
         -DCMAKE_OSX_ARCHITECTURES="$arch" -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15 >/dev/null
       cmake --build "$work/b-mac-$arch" --parallel >/dev/null
       cmake -S "$shim" -B "$work/k-mac-$arch" -DCMAKE_BUILD_TYPE=Release \
