@@ -43,7 +43,7 @@ final bool _phone = Platform.isAndroid || Platform.environment['KOPRU_EKRAN_TEL'
 List<_Section> get _sections => [
       _Section('genel', L('Genel'), Icons.tune, L('Dil, tema ve bu cihazın adı')),
       _Section('cihazlar', L('Eşleşmiş cihazlar'), Icons.devices_outlined, L('Cihazların, güvenlik numarası ve Hepsine gönder')),
-      _Section('baglanti', L('Bağlantı'), Icons.wifi, _phone ? L('Arka planda çalışma ve farklı ağdan bağlanma') : L('Açılışta başlama, pano ve farklı ağdan bağlanma')),
+      _Section('baglanti', Lang.en ? 'Connection' : 'Bağlantı', Icons.wifi, _phone ? L('Arka planda çalışma ve farklı ağdan bağlanma') : L('Açılışta başlama, pano ve farklı ağdan bağlanma')),
       if (_phone) _Section('izinler', L('Bilgisayarın erişimi'), Icons.shield_outlined, L('Bilgisayar telefonunda neleri görebilir?')),
       if (_phone) _Section('yedek', L('Fotoğraf yedeği'), Icons.backup_outlined, L('Fotoğraf ve videolar bilgisayara')),
       if (!_phone) _Section('uyarilar', L('Uyarılar ve kilit'), Icons.notifications_none, L('Pil uyarıları ve otomatik kilit')),
@@ -158,7 +158,15 @@ class _SettingsViewState extends State<SettingsView> with WidgetsBindingObserver
         Icon(Icons.chevron_right, color: OA.faint),
       ]);
 
+  /// Kartsız grup (kendi kartı olan öğeler, ör. "Uygulama hakkında").
+  static const _bare = '\u0000';
+
   Widget _card(String? head, List<Widget> rows) {
+    if (head == _bare) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (final r in rows) Padding(padding: EdgeInsets.only(bottom: 16), child: r),
+      ]);
+    }
     return Container(
       margin: EdgeInsets.only(bottom: 16),
       decoration: BoxDecoration(
@@ -370,8 +378,8 @@ class _SettingsViewState extends State<SettingsView> with WidgetsBindingObserver
             null,
             [
               _Item(L('Dil'), 'language türkçe english', () => _row(Icons.translate, Lang.en ? 'Language' : 'Dil', trailing: _value(_langLabel), onTap: _pickLang)),
-              _Item(L('Tema'), L('koyu açık'), () => _row(Icons.light_mode_outlined, L('Tema'), trailing: _value(_themeLabel), onTap: _pickTheme)),
-              _Item(_phone ? L('Bu telefonun adı') : L('Bu bilgisayarın adı'), L('isim ad'),
+              _Item(L('Tema'), 'koyu açık dark light theme', () => _row(Icons.light_mode_outlined, L('Tema'), trailing: _value(_themeLabel), onTap: _pickTheme)),
+              _Item(_phone ? L('Bu telefonun adı') : L('Bu bilgisayarın adı'), 'isim ad name',
                   () => _row(_phone ? Icons.smartphone : Icons.computer, _phone ? L('Bu telefonun adı') : L('Bu bilgisayarın adı'),
                       sub: L('Öbür cihazlarda böyle görünür'), trailing: _value(k.myName), onTap: _rename)),
             ]
@@ -383,14 +391,14 @@ class _SettingsViewState extends State<SettingsView> with WidgetsBindingObserver
             null,
             [
               if (k.peers.isEmpty)
-                _Item(L('Henüz yok'), '', () => _row(Icons.link_off, L('Henüz eşleşmiş cihaz yok'), sub: L('Ana sayfadaki + ile eşleştir'))),
+                _Item(L('Henüz eşleşmiş cihaz yok'), '', () => _row(Icons.link_off, L('Henüz eşleşmiş cihaz yok'), sub: L('Ana sayfadaki + ile eşleştir'))),
               for (final p in k.peers)
-                _Item(p.name, L('cihaz eşleşme'), () => _row(peerIcon(p), p.name,
+                _Item(p.name, 'cihaz eşleşme device pair', () => _row(peerIcon(p), p.name,
                     sub: peerStatus(p) + (p.verifiedAt != null ? L(' · doğrulandı ✓') : ''),
                     subColor: peerStatusColor(p),
                     trailing: _peerMenu(p))),
               if (_phone)
-                _Item(L('Yeni cihaz eşleştir'), L('qr kod ekle'), () => _row(Icons.add, L('Yeni cihaz eşleştir'),
+                _Item(L('Yeni cihaz eşleştir'), 'qr kod ekle pair add', () => _row(Icons.add, L('Yeni cihaz eşleştir'),
                     iconColor: OA.amber, onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PairScreen())))),
             ]
           ),
@@ -398,14 +406,14 @@ class _SettingsViewState extends State<SettingsView> with WidgetsBindingObserver
             (
               L('Gönderme'),
               [
-                _Item(L('Hepsine gönder'), L('bütün cihazlar birden'), () => _switch(Icons.devices_outlined, L('Hepsine gönder'), k.sendToAll, k.setSendToAll,
+                _Item(L('Hepsine gönder'), 'bütün cihazlar birden all devices', () => _switch(Icons.devices_outlined, L('Hepsine gönder'), k.sendToAll, k.setSendToAll,
                     sub: L('Gönderdiğin her şey {0} cihaza birden gider; bağlı olmayanlara bağlanınca iletilir.', [k.peers.length]))),
               ]
             ),
           (
             L('Güvenlik'),
             [
-              _Item(L('Eşleşme geçmişi'), L('kim ne zaman eşleşti'), () => _row(Icons.history, L('Eşleşme geçmişi'),
+              _Item(L('Eşleşme geçmişi'), 'kim ne zaman eşleşti pairing history', () => _row(Icons.history, L('Eşleşme geçmişi'),
                   sub: L('Hangi cihaz ne zaman eşleşti ya da kaldırıldı'), onTap: () => showPairHistory(context))),
             ]
           ),
@@ -416,21 +424,21 @@ class _SettingsViewState extends State<SettingsView> with WidgetsBindingObserver
             null,
             [
               if (_phone)
-                _Item(L('Arka planda çalış'), L('bildirim kapalıyken'), () => _switch(Icons.play_circle_outline, L('Arka planda çalış'), k.background, k.setBackground,
+                _Item(L('Arka planda çalış'), 'bildirim kapalıyken background', () => _switch(Icons.play_circle_outline, L('Arka planda çalış'), k.background, k.setBackground,
                     sub: L('Uygulama kapalıyken de bilgisayardan gelenleri alır ve "Telefonu çaldır" çalışır. Bildirim çubuğunda sessiz bir bildirim durur.'))),
               if (!_phone)
-                _Item(Platform.isWindows ? L('Windows açılınca başlat') : L('Oturum açılınca başlat'), L('açılış başlangıç'),
+                _Item(Platform.isWindows ? L('Windows açılınca başlat') : L('Oturum açılınca başlat'), 'açılış başlangıç startup autostart',
                     () => _switch(Icons.power_settings_new, Platform.isWindows ? L('Windows açılınca başlat') : L('Oturum açılınca başlat'), k.autostart, k.setAutostart,
                         sub: Platform.isMacOS
                             ? L('Pencereyi kapatınca menü çubuğuna iner, gelenleri almaya devam eder.')
                             : L('Pencereyi kapatınca saat yanındaki simgeye iner, gelenleri almaya devam eder.'))),
-              _Item(L('Farklı ağdayken de bağlan'), L('mobil veri sunucu internet'), () => _switch(Icons.public, L('Farklı ağdayken de bağlan'), k.relayOn, k.setRelay,
+              _Item(L('Farklı ağdayken de bağlan'), 'mobil veri sunucu internet relay mobile data', () => _switch(Icons.public, L('Farklı ağdayken de bağlan'), k.relayOn, k.setRelay,
                   sub: L('Aynı Wi-Fi\'de değilken OA sunucusu üzerinden, uçtan uca şifreli. Dosya başına en fazla 100 MB.'))),
               if (!_phone)
-                _Item(L('Panoyu telefonla paylaş'), L('kopyala yapıştır'), () => _switch(Icons.content_paste, L('Panoyu telefonla paylaş'), k.clipShare, k.setClipShare,
+                _Item(L('Panoyu telefonla paylaş'), 'kopyala yapıştır clipboard copy paste', () => _switch(Icons.content_paste, L('Panoyu telefonla paylaş'), k.clipShare, k.setClipShare,
                     sub: L('Bilgisayarda kopyaladığın metin telefonda da yapıştırılabilir.'))),
               if (_phone)
-                _Item(L('Eve gelince bilgisayarı uyandır'), L('wake on lan'), () => _switch(Icons.bolt_outlined, L('Eve gelince bilgisayarı uyandır'), k.autoWake, k.setAutoWake,
+                _Item(L('Eve gelince bilgisayarı uyandır'), 'uyandır wake on lan', () => _switch(Icons.bolt_outlined, L('Eve gelince bilgisayarı uyandır'), k.autoWake, k.setAutoWake,
                     sub: L('Aynı Wi-Fi\'ye girince uyuyan bilgisayara uyandırma sinyali (Wake-on-LAN) gönderir. Bilgisayarın ağ kartında bu özellik açık olmalı.'))),
             ]
           ),
@@ -441,7 +449,7 @@ class _SettingsViewState extends State<SettingsView> with WidgetsBindingObserver
             null,
             [
               if (_mirrorAvailable)
-                _Item(L('Bildirimleri bilgisayara ilet'), L('bildirim mesaj yanıt'), () {
+                _Item(L('Bildirimleri bilgisayara ilet'), 'bildirim mesaj yanıt notifications reply', () {
                   final warn = _access == false && k.mirror;
                   return _row(Icons.notifications_active_outlined, L('Bildirimleri bilgisayara ilet'),
                       sub: warn ? L('Bildirim erişimi kapalı. Açmak için dokun.') : L('Telefona gelen bildirimler bilgisayarda görünür; mesajlara bilgisayardan yanıt verebilirsin.'),
@@ -449,12 +457,12 @@ class _SettingsViewState extends State<SettingsView> with WidgetsBindingObserver
                       onTap: warn ? _explainAccess : () => _toggleMirror(!k.mirror),
                       trailing: Switch(value: k.mirror, activeThumbColor: OA.amberInk, activeTrackColor: OA.amber, onChanged: _toggleMirror));
                 }),
-              _Item(L('Bilgisayar dosyalarıma göz atabilsin'), L('fotoğraf video indirilenler'), () => _switch(Icons.photo_library_outlined, L('Bilgisayar dosyalarıma göz atabilsin'), k.browseAllowed, (v) async {
+              _Item(L('Bilgisayar dosyalarıma göz atabilsin'), 'fotoğraf video indirilenler photos files browse', () => _switch(Icons.photo_library_outlined, L('Bilgisayar dosyalarıma göz atabilsin'), k.browseAllowed, (v) async {
                     await k.setBrowseAllowed(v);
                     if (v && !await Native.mediaPermission()) await Native.requestMedia();
                   }, sub: L('Eşleşmiş bilgisayardan telefonun fotoğraf, video ve dosyalarına bakıp seçtiklerini alabilirsin.'))),
               if (k.browseAllowed && _allFiles == false)
-                _Item(L('Tüm dosyalara erişim'), L('izin'), () => _row(Icons.folder_open_outlined, L('Tüm dosyalara erişim'),
+                _Item(L('Tüm dosyalara erişim'), 'izin permission all files', () => _row(Icons.folder_open_outlined, L('Tüm dosyalara erişim'),
                     sub: L('Yalnız fotoğraflar değil bütün klasörler için bu izni ver.'),
                     iconColor: OA.amber,
                     onTap: () async {
@@ -462,9 +470,9 @@ class _SettingsViewState extends State<SettingsView> with WidgetsBindingObserver
                       _checkAccess();
                     })),
               if (k.smsSupported)
-                _Item(L('Bilgisayar SMS\'lerimi okuyup gönderebilsin'), L('sms mesaj'), () => _switch(Icons.sms_outlined, L('Bilgisayar SMS\'lerimi okuyup gönderebilsin'), k.smsAllowed, (v) => k.setSmsAllowed(v),
+                _Item(L('Bilgisayar SMS\'lerimi okuyup gönderebilsin'), 'sms mesaj messages', () => _switch(Icons.sms_outlined, L('Bilgisayar SMS\'lerimi okuyup gönderebilsin'), k.smsAllowed, (v) => k.setSmsAllowed(v),
                     sub: L('Eşleşmiş bilgisayardan SMS\'lerini okuyup yanıtlayabilirsin. Mesajlar bilgisayarda saklanmaz.'))),
-              _Item(L('Telefonu bul'), L('konum harita'), () => _switch(Icons.location_on_outlined, L('Telefonu bul: konumumu görebilsin'), k.locateAllowed, (v) async {
+              _Item(L('Telefonu bul'), 'konum harita location find phone', () => _switch(Icons.location_on_outlined, L('Telefonu bul: konumumu görebilsin'), k.locateAllowed, (v) async {
                     await k.setLocateAllowed(v);
                     if (v) {
                       if (!await Native.locationPermission()) {
@@ -482,7 +490,7 @@ class _SettingsViewState extends State<SettingsView> with WidgetsBindingObserver
           (
             null,
             [
-              _Item(L('Fotoğrafları bilgisayara yedekle'), L('yedek fotoğraf video'), () => _switch(Icons.backup_outlined, L('Fotoğrafları bilgisayara yedekle'), k.backupOn, _toggleBackup,
+              _Item(L('Fotoğrafları bilgisayara yedekle'), 'yedek fotoğraf video backup photos', () => _switch(Icons.backup_outlined, L('Fotoğrafları bilgisayara yedekle'), k.backupOn, _toggleBackup,
                   sub: k.backupOn
                       ? (k.backupRunning
                           ? L('Yedekleniyor…')
@@ -497,10 +505,10 @@ class _SettingsViewState extends State<SettingsView> with WidgetsBindingObserver
           (
             null,
             [
-              _Item(L('Telefonun pili azalınca ya da dolunca haber ver'), L('pil şarj'), () => _switch(Icons.battery_alert_outlined, L('Pil uyarıları'), k.batteryAlerts, k.setBatteryAlerts,
+              _Item(L('Telefonun pili azalınca ya da dolunca haber ver'), 'pil şarj battery', () => _switch(Icons.battery_alert_outlined, L('Pil uyarıları'), k.batteryAlerts, k.setBatteryAlerts,
                   sub: L('Telefonun pili %15\'in altına inince ve şarj dolunca bildirim.'))),
               if (Platform.isWindows)
-                _Item(L('Telefon uzaklaşınca bilgisayarı kilitle'), L('kilit uzaklaş'), () => _switch(Icons.lock_clock_outlined, L('Telefon uzaklaşınca bilgisayarı kilitle'), k.autoLock, k.setAutoLock,
+                _Item(L('Telefon uzaklaşınca bilgisayarı kilitle'), 'kilit uzaklaş lock away', () => _switch(Icons.lock_clock_outlined, L('Telefon uzaklaşınca bilgisayarı kilitle'), k.autoLock, k.setAutoLock,
                     sub: L('Telefon 2 dakika boyunca aynı Wi-Fi\'de görünmezse bilgisayar kilitlenir.'))),
             ]
           ),
@@ -510,9 +518,9 @@ class _SettingsViewState extends State<SettingsView> with WidgetsBindingObserver
           (
             null,
             [
-              _Item(L('Hızlı ayarlar kutucuğu'), L('panoyu gönder tek dokunuş'), () => _row(Icons.grid_view, L('Hızlı ayarlar kutucuğu'),
+              _Item(L('Hızlı ayarlar kutucuğu'), 'panoyu gönder tek dokunuş quick settings tile clipboard', () => _row(Icons.grid_view, L('Hızlı ayarlar kutucuğu'),
                   sub: L('Bildirim çubuğundan tek dokunuşla panoyu bilgisayara gönder.'), trailing: _value(L('Ekle')), onTap: _addTile)),
-              _Item(L('Ana ekran widget\'ı'), L('widget ana ekran'), () => _row(Icons.widgets_outlined, L('Ana ekran widget\'ı'),
+              _Item(L('Ana ekran widget\'ı'), 'widget ana ekran home screen', () => _row(Icons.widgets_outlined, L('Ana ekran widget\'ı'),
                   sub: L('Bağlantı durumu, Panoyu gönder ve Dosya gönder düğmeleri ana ekranında.'), trailing: _value(L('Ekle')), onTap: _pinWidget)),
             ]
           ),
@@ -522,12 +530,12 @@ class _SettingsViewState extends State<SettingsView> with WidgetsBindingObserver
           (
             null,
             [
-              _Item(L('Gelen dosyalar'), L('klasör indirilenler'), () => _row(Icons.folder_outlined, L('Kayıt yeri'),
+              _Item(L('Gelen dosyalar'), 'klasör indirilenler folder downloads', () => _row(Icons.folder_outlined, L('Kayıt yeri'),
                   sub: _phone ? L('İndirilenler / Pusula Köprü') : (_folder ?? ''),
                   trailing: _phone ? null : _value(L('Klasörü aç')),
                   onTap: _phone || _folder == null ? null : () => openFolder(_folder!))),
               if (Platform.isWindows)
-                _Item(L('Sağ tık menüsü'), L('gezgin gönder'), () => _row(Icons.mouse_outlined, L('Sağ tıkla gönder'),
+                _Item(L('Sağ tıkla gönder'), 'gezgin gönder explorer right click', () => _row(Icons.mouse_outlined, L('Sağ tıkla gönder'),
                     sub: L('Gezgin\'de bir dosyaya sağ tıkla → "Pusula Köprü ile telefona gönder" (Windows 11\'de önce "Diğer seçenekleri göster").'))),
             ]
           ),
@@ -537,7 +545,7 @@ class _SettingsViewState extends State<SettingsView> with WidgetsBindingObserver
           (
             null,
             [
-              _Item(L('Sürüm'), L('güncelleme'), () {
+              _Item(L('Sürüm'), 'güncelleme update version', () {
                 final u = _update;
                 return _row(Icons.system_update_alt, L('Sürüm {0}', [appVersion == '0.0.0' ? L('geliştirme') : appVersion]),
                     sub: u != null ? L('Yeni sürüm hazır: {0}', [u.version]) : null,
@@ -547,9 +555,9 @@ class _SettingsViewState extends State<SettingsView> with WidgetsBindingObserver
                             child: Text(L('{0} indir', [u.version])))
                         : TextButton(onPressed: _checkUpdate, child: Text(_updateText ?? L('Güncellemeleri denetle'))));
               }),
-              _Item(L('Uygulama hakkında'), 'oa labs', () => const AboutCard()),
             ]
           ),
+          (_bare, [_Item(L('Uygulama hakkında'), 'oa labs about', () => const AboutCard())]),
         ];
     }
     return const [];
