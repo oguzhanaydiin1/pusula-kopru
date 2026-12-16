@@ -14,6 +14,7 @@ import '../core/notifier.dart';
 import '../theme.dart';
 import '../updater.dart';
 import 'desktop.dart' show TransferRow, confirmUnpair;
+import 'trust_ui.dart';
 import 'extras.dart';
 import 'about.dart';
 import 'nearby_ui.dart';
@@ -79,6 +80,8 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
         showSnack(context, e.text ?? L('Bir sorun oldu'));
       case 'nearOffer':
         if (e.offer != null) showOfferDialog(context, e.offer!);
+      case 'newPair':
+        showNewPairAlert(context, e);
     }
   }
 
@@ -781,13 +784,26 @@ class _SettingsTabState extends State<_SettingsTab> with WidgetsBindingObserver 
               leading: IconBox(peerIcon(p), color: OA.text2),
               title: Text(p.name, style: oaBody(15, weight: FontWeight.w600)),
               subtitle: Text(peerStatus(p), style: oaBody(13, color: peerStatusColor(p))),
-              trailing: TextButton(
-                onPressed: () async {
-                  if (await confirmUnpair(context, p)) await k.unpair(p);
+              trailing: PopupMenuButton<String>(
+                tooltip: L('Seçenekler'),
+                icon: Icon(Icons.more_horiz, color: OA.muted),
+                color: OA.surface2,
+                onSelected: (v) async {
+                  if (v == 'safety') await showSafetyNumber(context, p);
+                  if (v == 'health') await showHealth(context, p);
+                  if (v == 'remove' && await confirmUnpair(context, p)) await k.unpair(p);
                 },
-                child: Text(L('Kaldır'), style: oaBody(15, color: OA.danger, weight: FontWeight.w600)),
+                itemBuilder: (_) => [
+                  PopupMenuItem(value: 'safety', child: Text(p.verifiedAt != null ? L('Güvenlik numarası ✓') : L('Güvenlik numarası'), style: oaBody(15))),
+                  PopupMenuItem(value: 'health', child: Text(L('Bağlantı durumu'), style: oaBody(15))),
+                  PopupMenuItem(value: 'remove', child: Text(L('Eşleşmeyi kaldır'), style: oaBody(15, color: OA.danger))),
+                ],
               ),
             ),
+          TextButton(
+            onPressed: () => showPairHistory(context),
+            child: Align(alignment: Alignment.centerLeft, child: Text(L('Eşleşme geçmişi'))),
+          ),
           SizedBox(height: 20),
           Text(L('Gelen dosyalar'), style: oaBody(13, color: OA.muted, weight: FontWeight.w600)),
           SizedBox(height: 6),

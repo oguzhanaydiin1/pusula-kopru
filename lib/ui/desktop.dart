@@ -6,6 +6,8 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import 'trust_ui.dart';
+
 import '../l10n.dart';
 import '../core/models.dart';
 import '../core/node.dart';
@@ -75,6 +77,9 @@ class _DesktopHomeState extends State<DesktopHome> {
           Notifier.showWindow?.call();
           showOfferDialog(context, e.offer!);
         }
+      case 'newPair':
+        Notifier.showWindow?.call();
+        showNewPairAlert(context, e);
     }
   }
 
@@ -371,8 +376,12 @@ class _DesktopHomeState extends State<DesktopHome> {
             if (yes) await k.unpair(p);
           }
           if (v == 'control') await k.setControl(p, !p.control);
+          if (v == 'safety' && mounted) await showSafetyNumber(context, p);
+          if (v == 'health' && mounted) await showHealth(context, p);
         },
         itemBuilder: (_) => [
+          PopupMenuItem(value: 'safety', child: Text(p.verifiedAt != null ? L('Güvenlik numarası ✓') : L('Güvenlik numarası'), style: oaBody(15))),
+          PopupMenuItem(value: 'health', child: Text(L('Bağlantı durumu'), style: oaBody(15))),
           if (p.isPhone)
             CheckedPopupMenuItem(
               value: 'control',
@@ -1036,6 +1045,11 @@ class _SettingsDialogState extends State<SettingsDialog> {
                 onPressed: _folder == null ? null : () => Process.run('explorer.exe', [_folder!]),
                 child: Text(L('Klasörü aç')),
               ),
+            ]),
+            SizedBox(height: 8),
+            Row(children: [
+              Expanded(child: Text(L('Eşleşme geçmişi'), style: oaBody(14, color: OA.text2))),
+              TextButton(onPressed: () => showPairHistory(context), child: Text(L('Göster'))),
             ]),
             SizedBox(height: 16),
             Row(children: [
