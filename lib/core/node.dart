@@ -79,6 +79,9 @@ class Kopru extends ChangeNotifier {
   final peers = <Peer>[];
   String? _selectedId;
   final history = <HistoryItem>[];
+
+  /// Eşleşme geçmişi: bu cihazın ve eşleştiği cihazların bildirdiği eşleşmeler (en çok 60)
+  final pairLog = <PairEvent>[];
   final active = <ActiveTransfer>[];
   final nearby = <String, NearbyDevice>{};
   IncomingText? lastIncoming;
@@ -184,6 +187,12 @@ class Kopru extends ChangeNotifier {
     started = true;
     _prefs = await SharedPreferences.getInstance();
     _loadNonces();
+    try {
+      final raw = _prefs.getString('pairLog');
+      if (raw != null) {
+        pairLog.addAll((jsonDecode(raw) as List).map((e) => PairEvent.fromJson(Map<String, dynamic>.from(e as Map))));
+      }
+    } catch (_) {}
     unawaited(_cleanOldParts());
     myId = _prefs.getString('id') ?? '';
     if (myId.isEmpty) {
@@ -303,7 +312,7 @@ class Kopru extends ChangeNotifier {
 
   Future<void> _ensureRelays() async {
     if (!relayOn) return;
-    for (final p in peers) {
+    for (final p in peers.toList()) {
       if (_relays.containsKey(p.id)) continue;
       final box = await relayBox(p.key);
       if (_relays.containsKey(p.id) || !peers.contains(p)) continue;
@@ -793,6 +802,25 @@ class Kopru extends ChangeNotifier {
     switch (t) {
       case 'ping':
         return {'ok': true, ..._statusFields()};
+      case 'newPair':
+        // Eşleşmiş bir cihaz başka bir cihazla eşleşti: haber ver (biri gizlice eşleşirse fark edilsin)
+        final name = _short(m['name']?.toString() ?? '', 40);
+        final nid = m['id']?.toString();
+        if (name.isEmpty || nid == null || nid == myId) return null;
+        _logPair(PairEvent(kind: 'remote', name: name, how: m['h']?.toString() ?? '', at: DateTime.now(), via: peer.name, peerId: nid));
+        _emit(KopruEvent('newPair', peer: peer, text: name));
+        await Notifier.show(L('Yeni cihaz eşleşti'), L('{0}, {1} ile eşleşti. Bu sen değilsen kaldır.', [peer.name, name]), always: true);
+        return null;
+      case 'dropPeer':
+        // Eşleşmiş bir cihaz "bu yeni eşleşme ben değilim" dedi: son 24 saatte eşleşen o cihazı kaldır
+        final tid = m['id']?.toString();
+        final target = peers.where((x) => x.id == tid && x.id != peer.id).firstOrNull;
+        if (target == null || target.pairedAt == null || DateTime.now().difference(target.pairedAt!) > const Duration(hours: 24)) {
+          return null;
+        }
+        await unpair(target);
+        _emit(KopruEvent('error', text: L('{0}, {1} eşleşmesini kaldırdı.', [peer.name, target.name])));
+        return null;
       case 'fileHave':
         return {'chunks': await _haveChunks(peer, m['id']?.toString() ?? '', (m['size'] as num?)?.toInt() ?? -1)};
       case 'status':
@@ -1105,7 +1133,7 @@ class Kopru extends ChangeNotifier {
 
   /// Yayın ulaşmayan ağlarda (misafir Wi-Fi, güvenlik duvarı) bilinen adresleri doğrudan dener.
   Future<void> _probeOffline() async {
-    for (final p in peers) {
+    for (final p in peers.toList()) {
       if (p.lanOnline) continue;
       final addr = await _reachable(p, timeout: const Duration(milliseconds: 1500));
       if (addr != null) {
@@ -1256,12 +1284,15 @@ class Kopru extends ChangeNotifier {
       key: PairKey(key),
       addrs: [if (req.connectionInfo != null) req.connectionInfo!.remoteAddress.address],
       port: (j['port'] as num?)?.toInt() ?? kPort,
-    )..lastSeen = DateTime.now();
+    )
+      ..lastSeen = DateTime.now()
+      ..pairedAt = DateTime.now();
     peers.add(peer);
     _selectedId = peer.id;
     await _prefs.setString('selected', peer.id);
     await _savePeers();
     pairSession = null;
+    _onNewPairing(peer, mode == 'qr' ? 'qr' : 'kod');
     final reply = await PairCrypto.proof(auth, 'kopru-pair-2', s.pub, clientPub);
     await _replyJson(req, {'id': myId, 'n': myName, 'p': platform, 'port': port, 'proof': b64u(reply)});
     _announce();
@@ -1384,12 +1415,15 @@ class Kopru extends ChangeNotifier {
       key: PairKey(key),
       addrs: [addr],
       port: (j['port'] as num?)?.toInt() ?? port,
-    )..lastSeen = DateTime.now();
+    )
+      ..lastSeen = DateTime.now()
+      ..pairedAt = DateTime.now();
     peers.add(peer);
     _selectedId = peer.id;
     await _prefs.setString('selected', peer.id);
     await _savePeers();
     nearby.remove(id);
+    _onNewPairing(peer, mode == 'qr' ? 'qr' : 'kod');
     _emit(KopruEvent('paired', peer: peer));
     _ensureRelays();
     notifyListeners();
@@ -1409,6 +1443,7 @@ class Kopru extends ChangeNotifier {
   }
 
   Future<void> unpair(Peer p) async {
+    _logPair(PairEvent(kind: 'removed', name: p.name, how: '', at: DateTime.now()));
     await _send(p, {'t': 'unpair'});
     p.dropSessions();
     _storeKeys.remove(p.id);
@@ -2256,6 +2291,75 @@ class Kopru extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ---------------------------------------------------------------- güven: güvenlik numarası, eşleşme geçmişi, sağlık
+
+  void _logPair(PairEvent e) {
+    pairLog.insert(0, e);
+    if (pairLog.length > 60) pairLog.removeRange(60, pairLog.length);
+    unawaited(_prefs.setString('pairLog', jsonEncode(pairLog.map((x) => x.toJson()).toList())));
+    notifyListeners();
+  }
+
+  /// Yeni eşleşmeyi geçmişe yaz ve diğer eşleşmiş cihazlara bildir.
+  void _onNewPairing(Peer peer, String how) {
+    _logPair(PairEvent(kind: 'paired', name: peer.name, how: how, at: DateTime.now()));
+    for (final o in peers.where((x) => x.id != peer.id).toList()) {
+      unawaited(_send(o, {'t': 'newPair', 'name': peer.name, 'id': peer.id, 'h': how}).catchError((_) => null));
+    }
+  }
+
+  /// "Ben değilim": bildiren cihazdan yeni eşleşmeyi kaldırmasını iste.
+  Future<bool> dropRemotePairing(PairEvent e) async {
+    final via = peers.where((x) => x.name == e.via).firstOrNull;
+    if (via == null || e.peerId == null) return false;
+    await _send(via, {'t': 'dropPeer', 'id': e.peerId});
+    return true;
+  }
+
+  /// Güvenlik numarası: eşleşme anahtarından, iki cihazda aynı çıkan 30 rakam (6 öbek).
+  /// Araya biri girdiyse iki tarafın anahtarı farklıdır ve numaralar tutmaz.
+  Future<List<String>> safetyNumber(Peer p) async {
+    final mac = await Hmac.sha256().calculateMac(utf8.encode('kopru-guvenlik-numarasi-1'), secretKey: SecretKey(p.key.bytes));
+    final b = mac.bytes;
+    return [
+      for (var i = 0; i < 6; i++)
+        ((((b[i * 5] << 32) | (b[i * 5 + 1] << 24) | (b[i * 5 + 2] << 16) | (b[i * 5 + 3] << 8) | b[i * 5 + 4])) % 100000)
+            .toString()
+            .padLeft(5, '0'),
+    ];
+  }
+
+  Future<void> setVerified(Peer p, bool v) async {
+    p.verifiedAt = v ? DateTime.now() : null;
+    await _savePeers();
+    notifyListeners();
+  }
+
+  /// Bağlantı sağlığı için: şifreli yoklamanın gidiş-dönüş süresi.
+  Future<int?> measureRtt(Peer p) async {
+    final sw = Stopwatch()..start();
+    final r = await _send(p, {'t': 'ping'}, replyTimeout: const Duration(seconds: 5));
+    if (r == null) return null;
+    p.lastRttMs = sw.elapsedMilliseconds;
+    notifyListeners();
+    return p.lastRttMs;
+  }
+
+  /// Sorun bildirmek için bağlantı özeti (gizli bilgi içermez).
+  String healthReport(Peer p) {
+    final path = p.lanOnline ? 'doğrudan (${p.addrs.firstOrNull ?? '?'})' : (p.relayOnline ? 'sunucu üzerinden' : 'bağlı değil');
+    final layers = ['X25519', if (p.pqOk) ...['ML-KEM-1024', 'FrodoKEM-1344', 'HQC-5'], if (p.mc) 'Classic McEliece'];
+    return [
+      'Pusula Köprü $appVersion · $platform',
+      'Cihaz: ${p.name} (${p.platform})',
+      'Yol: $path',
+      if (p.lastRttMs != null) 'Gecikme: ${p.lastRttMs} ms',
+      if (p.lastSpeed > 0) 'Son aktarım hızı: ${(p.lastSpeed / 1e6).toStringAsFixed(1)} MB/sn',
+      'Katmanlar: ${layers.join(', ')}',
+      'Doğrulandı: ${p.verifiedAt != null ? 'evet' : 'hayır'}',
+    ].join('\n');
+  }
+
   // ---------------------------------------------------------------- kaldığı yerden sürdürme
 
   /// Gönderirken bağlantısı kopan dosyalar (kimlik → (cihaz, dosya, aktarım)). 3 gün tutulur.
@@ -2427,6 +2531,7 @@ class Kopru extends ChangeNotifier {
       await res.drain<void>();
       if (res.statusCode == 403 && key is SessionKey) _forgetSession(p, key); // bir sonrakinde yeni oturum
       t.state = res.statusCode == 200 ? 'done' : 'failed';
+      if (t.state == 'done' && t.speed > 0) p.lastSpeed = t.speed;
       if (t.state == 'failed' && t.done > t.startChunk * kChunk && !t.backup) _pause(p, f, t);
     } catch (_) {
       if (t.cancelRequested) {

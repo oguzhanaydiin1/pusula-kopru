@@ -73,6 +73,14 @@ class Peer {
   int? battery;
   bool charging = false;
 
+  /// Kullanıcı iki ekrandaki güvenlik numarasını karşılaştırıp doğruladı mı (ne zaman)
+  DateTime? verifiedAt;
+  DateTime? pairedAt;
+
+  /// Bağlantı sağlığı: son aktarım hızı (bayt/sn) ve son yoklama gecikmesi (ms)
+  double lastSpeed = 0;
+  int? lastRttMs;
+
   /// Bu cihaz bilgisayarı yönetebilir mi (fare/klavye, medya tuşları, kilitle/uyut/kapat).
   /// Kullanıcı Windows'taki cihaz menüsünden kapatabilir.
   bool control = true;
@@ -103,6 +111,8 @@ class Peer {
         'addrs': addrs,
         'port': port,
         if (!control) 'control': false,
+        if (verifiedAt != null) 'verified': verifiedAt!.millisecondsSinceEpoch,
+        if (pairedAt != null) 'paired': pairedAt!.millisecondsSinceEpoch,
         if (lastSeen != null) 'seen': lastSeen!.millisecondsSinceEpoch,
       };
 
@@ -118,6 +128,9 @@ class Peer {
     final seen = (j['seen'] as num?)?.toInt();
     if (seen != null) p.lastSeen = DateTime.fromMillisecondsSinceEpoch(seen);
     p.control = j['control'] != false;
+    final ver = (j['verified'] as num?)?.toInt(), pa = (j['paired'] as num?)?.toInt();
+    if (ver != null) p.verifiedAt = DateTime.fromMillisecondsSinceEpoch(ver);
+    if (pa != null) p.pairedAt = DateTime.fromMillisecondsSinceEpoch(pa);
     final pq = j['pq']?.toString();
     if (pq != null && pq.isNotEmpty) {
       p.pq = unb64u(pq);
@@ -404,5 +417,35 @@ class PhoneNotif {
         at: DateTime.fromMillisecondsSinceEpoch((m['time'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch),
         canReply: m['canReply'] == true,
         peerId: peerId,
+      );
+}
+
+
+/// Eşleşme geçmişindeki bir olay.
+class PairEvent {
+  PairEvent({required this.kind, required this.name, required this.how, required this.at, this.via, this.peerId});
+  final String kind; // paired | removed | remote (eşleşmiş bir cihaz başka bir cihazla eşleşti)
+  final String name; // eşleşen ya da kaldırılan cihaz
+  final String how; // qr | kod | ''
+  final DateTime at;
+  final String? via; // remote: hangi cihaz bildirdi
+  final String? peerId; // remote: yeni cihazın kimliği (kaldırmak için)
+
+  Map<String, dynamic> toJson() => {
+        'k': kind,
+        'n': name,
+        'h': how,
+        'at': at.millisecondsSinceEpoch,
+        if (via != null) 'v': via,
+        if (peerId != null) 'id': peerId,
+      };
+
+  static PairEvent fromJson(Map<String, dynamic> j) => PairEvent(
+        kind: j['k']?.toString() ?? 'paired',
+        name: j['n']?.toString() ?? '',
+        how: j['h']?.toString() ?? '',
+        at: DateTime.fromMillisecondsSinceEpoch((j['at'] as num?)?.toInt() ?? 0),
+        via: j['v']?.toString(),
+        peerId: j['id']?.toString(),
       );
 }
