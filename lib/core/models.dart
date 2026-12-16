@@ -210,13 +210,19 @@ class ActiveTransfer {
   final String batch; // aynı anda gönderilen dosyalar
   int done = 0;
   bool viaRelay = false; // sunucu üzerinden
-  String state = 'waiting'; // waiting | running | done | failed | cancelled
+  String state = 'waiting'; // waiting | running | paused | done | failed | cancelled
   double speed = 0; // bayt/sn
   void Function()? abort;
   bool cancelRequested = false;
 
   double get fraction => size <= 0 ? (state == 'done' ? 1 : 0) : (done / size).clamp(0, 1).toDouble();
   bool get finished => state == 'done' || state == 'failed' || state == 'cancelled';
+  bool get paused => state == 'paused';
+
+  /// Kaldığı yerden sürdürme: kaç kez yeniden denendi, son hata ne zaman
+  int retries = 0;
+  DateTime? pausedAt;
+  int startChunk = 0; // gönderen: bu parçadan başla
 }
 
 /// Başka cihazdan gelen son metin ya da bağlantı.
@@ -289,6 +295,11 @@ class NearOffer {
   final DateTime expires;
   final String? btId; // Bluetooth ile geldiyse uç kimliği
   bool accepted = false;
+
+  /// Kabul edilen teklifte şimdiye kadar başlatılan dosya sayısı ve bildirilen boyutları:
+  /// gönderen, kullanıcının gördüğünden fazlasını gönderemesin.
+  int usedFiles = 0;
+  int usedBytes = 0;
 }
 
 /// Telefonun medya kütüphanesindeki bir öğe (bilgisayardan göz atarken).

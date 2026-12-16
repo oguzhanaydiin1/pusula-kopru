@@ -119,10 +119,11 @@ object MediaAccess {
     /** Göndermek için uygulamanın geçici klasörüne kopyalar. */
     fun copy(c: Context, id: String, name: String): String? {
         val uri = uriOf(id) ?: return null
-        val dir = File(c.cacheDir, "gonderilecek")
+        // Her öğe kendi alt klasöründe, asıl adıyla: gönderilen dosyanın adına iç kimlik eklenmesin
+        val dir = File(File(c.cacheDir, "gonderilecek"), id.replace(Regex("[^A-Za-z0-9_-]"), "_"))
         dir.mkdirs()
-        val safe = name.replace(Regex("[\\\\/:*?\"<>|]"), "_")
-        val f = File(dir, "${id.replace(':', '_')}_$safe")
+        val safe = name.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().let { if (it.isEmpty() || it == "." || it == "..") "dosya" else it }
+        val f = File(dir, safe)
         return try {
             c.contentResolver.openInputStream(uri)?.use { i -> f.outputStream().use { i.copyTo(it, 256 * 1024) } }
             f.absolutePath

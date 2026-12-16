@@ -1117,6 +1117,7 @@ class SendingScreen extends StatelessWidget {
             final total = items.fold<int>(0, (a, t) => a + t.size);
             final done = items.fold<int>(0, (a, t) => a + (t.state == 'done' ? t.size : t.done));
             final finished = items.isNotEmpty && items.every((t) => t.finished);
+            final paused = !finished && items.any((t) => t.state == 'paused') && !items.any((t) => t.state == 'running');
             final failed = items.where((t) => t.state == 'failed').length;
             final cancelled = items.any((t) => t.state == 'cancelled');
             final pct = total == 0 ? (finished ? 100 : 0) : (done * 100 / total).floor();
@@ -1128,7 +1129,9 @@ class SendingScreen extends StatelessWidget {
                     : cancelled
                         ? L('Gönderim iptal edildi')
                         : L('{0} cihazına gönderildi', [peer?.name ?? L('Bilgisayar')]))
-                : L('{0} cihazına gönderiliyor', [peer?.name ?? L('Bilgisayar')]);
+                : paused
+                    ? L('Bağlantı koptu; aynı Wi-Fi\'ye dönünce kaldığı yerden sürecek')
+                    : L('{0} cihazına gönderiliyor', [peer?.name ?? L('Bilgisayar')]);
             return ListView(
               padding: EdgeInsets.fromLTRB(16, 28, 16, 24),
               children: [

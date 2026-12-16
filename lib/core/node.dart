@@ -184,6 +184,7 @@ class Kopru extends ChangeNotifier {
     started = true;
     _prefs = await SharedPreferences.getInstance();
     _loadNonces();
+    unawaited(_cleanOldParts());
     myId = _prefs.getString('id') ?? '';
     if (myId.isEmpty) {
       myId = b64u(randomBytes(12));
@@ -364,7 +365,7 @@ class Kopru extends ChangeNotifier {
   }
 
   /// Yanıt gerektiren iletiler: sunucu üzerinden de yanıt beklenir.
-  static const _needsReply = {'hs', 'mck', 'mlist', 'mthumb', 'mpull', 'notifReply', 'ping', 'locate'};
+  static const _needsReply = {'hs', 'mck', 'mlist', 'mthumb', 'mpull', 'notifReply', 'ping', 'locate', 'fileHave'};
 
   /// Bağlantı yolu: arayüzde "Aynı Wi-Fi · doğrudan" ya da "İnternet üzerinden · şifreli"
   bool viaRelay(Peer p) => !p.lanOnline && p.relayOnline;
@@ -503,6 +504,10 @@ class Kopru extends ChangeNotifier {
   }
 
   Future<void> _addHistory(HistoryItem h) async {
+    // Şifre gibi görünen metin diske düz yazılmaz (pano geçmişindeki ayıklamanın aynısı)
+    if (h.kind == 'text' && looksSecret(h.name)) {
+      h = HistoryItem(kind: h.kind, name: L('•••• (şifre gibi görünen metin, kaydedilmedi)'), incoming: h.incoming, peerName: h.peerName, at: h.at, ok: h.ok);
+    }
     history.insert(0, h);
     if (history.length > 200) history.removeRange(200, history.length);
     await _prefs.setString('history', jsonEncode(history.map((e) => e.toJson()).toList()));
@@ -531,7 +536,34 @@ class Kopru extends ChangeNotifier {
       return;
     }
     s.idleTimeout = const Duration(seconds: 30);
-    s.listen((req) => _handle(req), onError: (_) {});
+    s.listen(_handleLimited, onError: (_) {});
+  }
+
+  /// Aynı adresten aynı anda açık istek sayısı (yarım bırakılan binlerce istekle tıkamasın)
+  final _openByAddr = <String, int>{};
+  static const _maxOpenPerAddr = 48;
+
+  Future<void> _handleLimited(HttpRequest req) async {
+    final ip = req.connectionInfo?.remoteAddress.address ?? '?';
+    final n = (_openByAddr[ip] ?? 0) + 1;
+    if (n > _maxOpenPerAddr && ip != '127.0.0.1') {
+      try {
+        req.response.statusCode = 503;
+        await req.response.close();
+      } catch (_) {}
+      return;
+    }
+    _openByAddr[ip] = n;
+    try {
+      await _handle(req);
+    } finally {
+      final m = (_openByAddr[ip] ?? 1) - 1;
+      if (m <= 0) {
+        _openByAddr.remove(ip);
+      } else {
+        _openByAddr[ip] = m;
+      }
+    }
   }
 
   Future<void> _reply(HttpRequest req, int code, [List<int>? body, String type = 'application/octet-stream']) async {
@@ -548,7 +580,8 @@ class Kopru extends ChangeNotifier {
 
   Future<Uint8List> _readAll(HttpRequest req, int max) async {
     final b = BytesBuilder(copy: false);
-    await for (final d in req) {
+    // Gövdesi yavaş yavaş (ya da hiç) gelen istek 15 saniyede kesilir
+    await for (final d in req.timeout(const Duration(seconds: 15))) {
       b.add(d);
       if (b.length > max) throw const FormatException('Çok büyük');
     }
@@ -707,6 +740,9 @@ class Kopru extends ChangeNotifier {
         _savePeers();
       }
     }
+    if (!wasOnline && addr != null && _paused.values.any((e) => e.$1 == p.id)) {
+      Future.delayed(const Duration(seconds: 2), () => resumeTransfers(peerId: p.id));
+    }
     if (!wasOnline && addr != null && isPhone) {
       sendStatus(only: p);
       if (p.id == backupPeerId || backupPeerId == null) Future.delayed(const Duration(seconds: 5), runBackup);
@@ -757,6 +793,8 @@ class Kopru extends ChangeNotifier {
     switch (t) {
       case 'ping':
         return {'ok': true, ..._statusFields()};
+      case 'fileHave':
+        return {'chunks': await _haveChunks(peer, m['id']?.toString() ?? '', (m['size'] as num?)?.toInt() ?? -1)};
       case 'status':
         final name = m['name']?.toString();
         if (name != null && name.isNotEmpty && name != peer.name) {
@@ -930,7 +968,8 @@ class Kopru extends ChangeNotifier {
         while ((d = s.receive()) != null) {
           _onDatagram(d!);
         }
-      });
+        // Ağ yokken (Wi-Fi kapalı, kablo çıkmış) yayın hatası buraya düşer; yakalanmazsa uygulama kapanır
+      }, onError: (_) {});
       _udp = s;
     } catch (_) {
       // Başka bir kopya açıksa UDP kapalı kalır; bilinen adresler yine denenir.
@@ -1197,6 +1236,9 @@ class Kopru extends ChangeNotifier {
       auth = key;
     } else {
       // 1.1 ve öncesinin kodla eşleştirmesi (kod, kanıttan çevrim dışı bulunabiliyordu): artık kabul edilmez
+      if (mode == 'code') {
+        _emit(KopruEvent('error', text: L('Telefondaki Pusula Köprü eski: kodla eşleşemiyor. Telefonu güncelle ya da QR kodunu okut.')));
+      }
       return _replyJson(req, {'error': 'surum'}, 426);
     }
     final expected = await PairCrypto.proof(auth, 'kopru-pair-1', clientPub, s.pub);
@@ -1746,6 +1788,7 @@ class Kopru extends ChangeNotifier {
           continue;
         }
         await _sendFile(p, f, t);
+        if (t.paused) continue; // sürünce geçmişe yazılır
         await _addHistory(HistoryItem(
           kind: 'file',
           name: t.name,
@@ -1985,6 +2028,14 @@ class Kopru extends ChangeNotifier {
       return await _reply(req, 403);
     }
     if (!_fresh(meta)) return await _reply(req, 409);
+    // Kullanıcının kabul ettiği kadar: bildirilen dosya sayısı ve toplam boyut
+    final sz = (meta['size'] as num?)?.toInt() ?? -1;
+    if (sz < 0 || o.usedFiles + 1 > o.files.length || o.usedBytes + sz > o.total) {
+      await _readAll(req, 1 << 16).catchError((_) => Uint8List(0));
+      return await _reply(req, 413);
+    }
+    o.usedFiles++;
+    o.usedBytes += sz;
     final ok = await _receiveStream(req, temp, meta);
     await _reply(req, ok ? 200 : 400);
   }
@@ -2196,13 +2247,106 @@ class Kopru extends ChangeNotifier {
     for (final t in active.where((t) => t.batch == batch && !t.finished)) {
       t.cancelRequested = true;
       t.abort?.call();
+      if (t.paused) {
+        _paused.remove(t.id);
+        t.state = 'cancelled';
+      }
+    }
+    _cleanupLater();
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------- kaldığı yerden sürdürme
+
+  /// Gönderirken bağlantısı kopan dosyalar (kimlik → (cihaz, dosya, aktarım)). 3 gün tutulur.
+  final _paused = <String, (String, File, ActiveTransfer)>{};
+
+  void _pause(Peer p, File f, ActiveTransfer t) {
+    t.state = 'paused';
+    t.pausedAt ??= DateTime.now();
+    t.speed = 0;
+    _paused[t.id] = (p.id, f, t);
+    notifyListeners();
+  }
+
+  /// Cihaz yeniden görülünce (aynı Wi-Fi) ya da kullanıcı "Şimdi dene" deyince.
+  Future<void> resumeTransfers({String? peerId, String? only}) async {
+    final now = DateTime.now();
+    for (final e in _paused.entries.toList()) {
+      final (pid, f, t) = e.value;
+      if (only != null && t.id != only) continue;
+      if (peerId != null && pid != peerId) continue;
+      final p = peerById(pid);
+      if (p == null || !f.existsSync() || now.difference(t.pausedAt ?? now) > const Duration(days: 3)) {
+        _paused.remove(e.key);
+        t.state = 'failed';
+        continue;
+      }
+      if (t.state == 'running') continue;
+      _paused.remove(e.key);
+      t.retries++;
+      await _sendFile(p, f, t);
+      if (t.paused) continue;
+      t.pausedAt = null;
+      await _addHistory(HistoryItem(
+        kind: 'file',
+        name: t.name,
+        incoming: false,
+        peerName: p.name,
+        at: DateTime.now(),
+        size: t.size,
+        location: f.path,
+        mime: mimeFor(t.name),
+        ok: t.state == 'done',
+      ));
+      _cleanupLater();
     }
     notifyListeners();
   }
 
+  /// Alıcı: bu aktarımın kaç tam parçası diskte (yalnız aynı cihazdan, aynı dosya için).
+  int _partChunks(File side, File part, Peer peer, int size, String name) {
+    try {
+      if (!side.existsSync() || !part.existsSync()) return 0;
+      final j = jsonDecode(side.readAsStringSync()) as Map;
+      if (j['peer'] != peer.id || j['size'] != size || j['name'] != name) return 0;
+      return part.lengthSync() ~/ kChunk;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  Future<int> _haveChunks(Peer peer, String id, int size) async {
+    if (!validTransferId(id)) return 0;
+    final dir = await _incomingDir();
+    final sep = Platform.pathSeparator;
+    final side = File('${dir.path}$sep.$id.part.json');
+    try {
+      if (!side.existsSync()) return 0;
+      final j = jsonDecode(side.readAsStringSync()) as Map;
+      return _partChunks(side, File('${dir.path}$sep.$id.part'), peer, size, j['name']?.toString() ?? '');
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// Açılışta: 3 günden eski yarım dosyaları sil (çökme, elektrik kesintisi sonrası kalanlar).
+  Future<void> _cleanOldParts() async {
+    try {
+      final dir = await _incomingDir();
+      final limit = DateTime.now().subtract(const Duration(days: 3));
+      for (final e in dir.listSync()) {
+        if (e is! File) continue;
+        final n = e.path.split(RegExp(r'[\\/]')).last;
+        if (!n.startsWith('.') || !(n.endsWith('.part') || n.endsWith('.part.json'))) continue;
+        if (e.lastModifiedSync().isBefore(limit)) e.deleteSync();
+      }
+    } catch (_) {}
+  }
+
   void _cleanupLater() {
     Future.delayed(const Duration(minutes: 2), () {
-      active.removeWhere((t) => t.finished);
+      active.removeWhere((t) => t.finished || (t.incoming && t.paused));
       notifyListeners();
     });
   }
@@ -2224,7 +2368,7 @@ class Kopru extends ChangeNotifier {
   }
 
   Future<Map<String, dynamic>> _fileMeta(ActiveTransfer t) async =>
-      _stamp({'name': t.name, 'size': t.size, 'id': t.id, if (t.dir.isNotEmpty) 'dir': t.dir, if (t.backup) 'backup': true, if (t.print) 'print': true});
+      _stamp({'name': t.name, 'size': t.size, 'id': t.id, if (t.dir.isNotEmpty) 'dir': t.dir, if (t.backup) 'backup': true, if (t.print) 'print': true, if (t.startChunk > 0) 'start': t.startChunk});
 
   Future<void> _sendFile(Peer p, File f, ActiveTransfer t) async {
     t.state = 'running';
@@ -2232,6 +2376,10 @@ class Kopru extends ChangeNotifier {
     final addr = await _reachable(p);
     if (addr == null && t.backup) {
       t.state = 'failed'; // yedek yalnız aynı Wi-Fi'de (mobil veri harcamasın)
+      return;
+    }
+    if (addr == null && t.startChunk > 0) {
+      _pause(p, f, t); // yarısı gitmiş dosya: aynı Wi-Fi'ye dönünce kaldığı yerden
       return;
     }
     if (addr == null) {
@@ -2251,6 +2399,16 @@ class Kopru extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    // Karşıda bu dosyanın yarısı var mı? (1.2 öncesi sürüm yanıt vermez: baştan)
+    if (!t.backup) {
+      try {
+        final r = await _send(p, {'t': 'fileHave', 'id': t.id, 'size': t.size});
+        final n = (r?['chunks'] as num?)?.toInt() ?? 0;
+        t.startChunk = (n > 0 && n * kChunk < t.size) ? n : 0;
+      } catch (_) {
+        t.startChunk = 0;
+      }
+    }
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
     try {
       final req = await client.post(addr, p.port, '/v1/file');
@@ -2269,8 +2427,15 @@ class Kopru extends ChangeNotifier {
       await res.drain<void>();
       if (res.statusCode == 403 && key is SessionKey) _forgetSession(p, key); // bir sonrakinde yeni oturum
       t.state = res.statusCode == 200 ? 'done' : 'failed';
+      if (t.state == 'failed' && t.done > t.startChunk * kChunk && !t.backup) _pause(p, f, t);
     } catch (_) {
-      t.state = t.cancelRequested ? 'cancelled' : 'failed';
+      if (t.cancelRequested) {
+        t.state = 'cancelled';
+      } else if (!t.backup && t.done > 0) {
+        _pause(p, f, t); // bağlantı koptu: kaldığı yerden sürecek
+      } else {
+        t.state = 'failed';
+      }
     } finally {
       client.close(force: true);
       t.abort = null;
@@ -2285,6 +2450,7 @@ class Kopru extends ChangeNotifier {
       return;
     }
     t.viaRelay = true;
+    t.startChunk = 0;
     final key = await _wireKey(p, queued: true);
     if (key == null) {
       t.state = 'failed';
@@ -2323,8 +2489,9 @@ class Kopru extends ChangeNotifier {
   Future<void> _writeFrames(IOSink out, File f, ActiveTransfer t, PairKey key) async {
     final raf = await f.open();
     try {
-      var index = 0;
-      var sent = 0;
+      var index = t.startChunk;
+      var sent = t.startChunk * kChunk;
+      if (sent > 0) await raf.setPosition(sent);
       final sw = Stopwatch()..start();
       var lastTick = 0;
       var lastBytes = 0;
@@ -2339,7 +2506,8 @@ class Kopru extends ChangeNotifier {
           ..setUint8(4, flags);
         out.add(header.buffer.asUint8List());
         out.add(sealed);
-        await out.flush();
+        // Karşı taraf 30 saniye veri almıyorsa bağlantı kopmuştur: dur, kaldığı yerden sürecek
+        await out.flush().timeout(const Duration(seconds: 30));
         sent += chunk.length;
         index++;
         t.done = sent;
@@ -2469,6 +2637,14 @@ class Kopru extends ChangeNotifier {
         .take(8)
         .join('/');
     final size = (meta['size'] as num?)?.toInt() ?? 0;
+    if (size < 0) {
+      await stream.drain<void>().catchError((_) {});
+      return false;
+    }
+    // Kaldığı yerden sürdürme: gönderen "şu parçadan başlıyorum" der; yalnız eşleşmiş cihazlarda ve doğrudan
+    final resumable = _paired(peer) && !relay;
+    var start = resumable ? ((meta['start'] as num?)?.toInt() ?? 0) : 0;
+    active.removeWhere((x) => x.id == id && x.incoming && x.paused);
     final t = ActiveTransfer(id: id, name: name, size: size, incoming: true, peerId: peer.id, batch: id)
       ..state = 'running'
       ..viaRelay = relay;
@@ -2477,17 +2653,35 @@ class Kopru extends ChangeNotifier {
 
     final dir = await _incomingDir();
     final part = File('${dir.path}${Platform.pathSeparator}.$id.part');
-    final sink = part.openWrite();
+    final side = File('${dir.path}${Platform.pathSeparator}.$id.part.json');
+    if (start > 0) {
+      // Önceki yarım dosya bu cihazdan, bu boyutta mı? Değilse baştan.
+      final have = _partChunks(side, part, peer, size, name);
+      if (have < start) start = 0;
+    }
+    if (start > 0) {
+      final raf = part.openSync(mode: FileMode.append);
+      raf.truncateSync(start * kChunk);
+      raf.closeSync();
+    }
+    final sink = part.openWrite(mode: start > 0 ? FileMode.append : FileMode.write);
+    if (resumable) {
+      try {
+        side.writeAsStringSync(jsonEncode({'peer': peer.id, 'size': size, 'name': name, 'at': DateTime.now().millisecondsSinceEpoch}));
+      } catch (_) {}
+    }
     var buf = Uint8List(0);
-    var index = 0;
-    var received = 0;
+    var index = start;
+    var received = start * kChunk;
+    t.done = received;
     var gotLast = false;
     var ok = false;
     final sw = Stopwatch()..start();
     var lastTick = 0;
     var lastBytes = 0;
     try {
-      await for (final d in stream) {
+      // 30 saniye hiç veri gelmezse (Wi-Fi koptu, bağlantı kapanmadan) aktarım kesilir
+      await for (final d in stream.timeout(const Duration(seconds: 30))) {
         if (gotLast) continue;
         final data = d is Uint8List ? d : Uint8List.fromList(d);
         if (buf.isEmpty) {
@@ -2509,6 +2703,7 @@ class Kopru extends ChangeNotifier {
           final plain = await _openData(peer, sealed, aad: _aad(id, index, flags));
           sink.add(plain);
           received += plain.length;
+          if (received > size) throw const FormatException('Bildirilen boyut aşıldı');
           index++;
           off += 5 + len;
           if (flags & 1 == 1) {
@@ -2538,14 +2733,24 @@ class Kopru extends ChangeNotifier {
     }
 
     if (!ok) {
-      try {
-        part.deleteSync();
-      } catch (_) {}
-      t.state = 'failed';
+      // Eşleşmiş cihazdan yarım kalan dosya 3 gün saklanır; gönderen kaldığı yerden sürdürebilir
+      final keep = resumable && received > 0 && received < size;
+      if (!keep) {
+        try {
+          part.deleteSync();
+        } catch (_) {}
+        try {
+          side.deleteSync();
+        } catch (_) {}
+      }
+      t.state = keep ? 'paused' : 'failed';
       notifyListeners();
       _cleanupLater();
       return false;
     }
+    try {
+      side.deleteSync();
+    } catch (_) {}
 
     final backup = meta['backup'] == true && Platform.isWindows;
     if (backup) {

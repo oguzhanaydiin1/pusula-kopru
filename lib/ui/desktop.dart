@@ -687,6 +687,7 @@ class TransferRow extends StatelessWidget {
       'failed' => L('Olmadı'),
       'cancelled' => L('İptal'),
       'waiting' => L('Sırada'),
+      'paused' => L('Duraklatıldı · %{0}', [(t.fraction * 100).round()]),
       _ => '%${(t.fraction * 100).round()}',
     };
     final color = switch (t.state) {
@@ -694,6 +695,7 @@ class TransferRow extends StatelessWidget {
       'failed' || 'cancelled' => OA.danger,
       _ => OA.amber,
     };
+    final paused = t.state == 'paused';
     return Padding(
       padding: EdgeInsets.symmetric(vertical: 8),
       child: Row(children: [
@@ -718,6 +720,23 @@ class TransferRow extends StatelessWidget {
                 backgroundColor: OA.surface2,
               ),
             ),
+            if (paused) ...[
+              SizedBox(height: 6),
+              Row(children: [
+                Expanded(
+                  child: Text(
+                    t.incoming
+                        ? L('Bağlantı koptu. Gönderen aynı Wi-Fi\'ye dönünce kaldığı yerden sürer.')
+                        : L('Bağlantı koptu. Aynı Wi-Fi\'ye dönünce kendiliğinden sürer.'),
+                    style: oaBody(12, color: OA.muted),
+                  ),
+                ),
+                if (!t.incoming) ...[
+                  TextButton(onPressed: () => Kopru.i.cancelBatch(t.batch), child: Text(L('İptal'))),
+                  TextButton(onPressed: () => Kopru.i.resumeTransfers(only: t.id), child: Text(L('Şimdi dene'))),
+                ],
+              ]),
+            ],
           ]),
         ),
       ]),

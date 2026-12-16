@@ -136,7 +136,7 @@ class BtHub {
     final id = m['id']?.toString() ?? '';
     switch (m['e']) {
       case 'found':
-        devices[id] = BtDevice(id, m['name']?.toString() ?? L('Telefon'));
+        devices[id] = BtDevice(id, Kopru._short(m['name']?.toString() ?? L('Telefon'), 40));
         _k._touch();
       case 'lost':
         if (devices.remove(id) != null) _k._touch();
