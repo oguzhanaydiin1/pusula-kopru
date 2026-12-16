@@ -88,21 +88,27 @@ case "$target" in
     done
     ;;
   macos)
-    # Apple Silicon ve Intel için ayrı ayrı derlenip tek (universal) dosyada birleştirilir
-    # DIST_BUILD macOS'ta "-mcpu=" bayrağıyla düşüyor: taşınabilir (generic) C kodu derlenir
-    mac=()
-    for x in "${common[@]}"; do [ "$x" = "-DOQS_DIST_BUILD=ON" ] || mac+=("$x"); done
-    mac+=(-DOQS_DIST_BUILD=OFF -DOQS_OPT_TARGET=generic)
-    for arch in arm64 x86_64; do
-      cmake -S "$work" -B "$work/b-mac-$arch" "${mac[@]}" \
-        -DCMAKE_OSX_ARCHITECTURES="$arch" -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15 >/dev/null
-      cmake --build "$work/b-mac-$arch" --parallel >/dev/null
-      cmake -S "$shim" -B "$work/k-mac-$arch" -DCMAKE_BUILD_TYPE=Release \
-        -DCMAKE_OSX_ARCHITECTURES="$arch" -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15 >/dev/null
-      cmake --build "$work/k-mac-$arch" >/dev/null
-    done
-    lipo -create "$work/b-mac-arm64/lib/liboqs.dylib" "$work/b-mac-x86_64/lib/liboqs.dylib" -output "$out/liboqs.dylib"
-    lipo -create "$work/k-mac-arm64/libkopru_oqs.dylib" "$work/k-mac-x86_64/libkopru_oqs.dylib" -output "$out/libkopru_oqs.dylib"
+    # Apple Silicon: yerel derleme (liboqs'un kendi ayarlarıyla). Intel: çapraz, taşınabilir C kodu;
+    # derlenemezse yalnız Apple Silicon. İkisi varsa tek (universal) dosyada birleştirilir.
+    cmake -S "$work" -B "$work/b-mac-arm64" "${common[@]}" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 >/dev/null
+    cmake --build "$work/b-mac-arm64" --parallel >/dev/null
+    cmake -S "$shim" -B "$work/k-mac-arm64" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 >/dev/null
+    cmake --build "$work/k-mac-arm64" >/dev/null
+    lib="$work/b-mac-arm64/lib/liboqs.dylib"; klib="$work/k-mac-arm64/libkopru_oqs.dylib"
+    x86=()
+    for x in "${common[@]}"; do [ "$x" = "-DOQS_DIST_BUILD=ON" ] || x86+=("$x"); done
+    if cmake -S "$work" -B "$work/b-mac-x86_64" "${x86[@]}" -DOQS_DIST_BUILD=OFF -DOQS_OPT_TARGET=generic \
+         -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_SYSTEM_PROCESSOR=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 >/dev/null 2>&1 \
+       && cmake --build "$work/b-mac-x86_64" --parallel >/dev/null 2>&1 \
+       && cmake -S "$shim" -B "$work/k-mac-x86_64" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=x86_64 >/dev/null 2>&1 \
+       && cmake --build "$work/k-mac-x86_64" >/dev/null 2>&1; then
+      lipo -create "$lib" "$work/b-mac-x86_64/lib/liboqs.dylib" -output "$out/liboqs.dylib"
+      lipo -create "$klib" "$work/k-mac-x86_64/libkopru_oqs.dylib" -output "$out/libkopru_oqs.dylib"
+    else
+      echo "::warning title=liboqs::Intel Mac için derlenemedi; yalnız Apple Silicon"
+      cp -L "$lib" "$out/liboqs.dylib"
+      cp -L "$klib" "$out/libkopru_oqs.dylib"
+    fi
     install_name_tool -id @rpath/liboqs.dylib "$out/liboqs.dylib"
     install_name_tool -id @rpath/libkopru_oqs.dylib "$out/libkopru_oqs.dylib"
     lipo -info "$out/liboqs.dylib"
