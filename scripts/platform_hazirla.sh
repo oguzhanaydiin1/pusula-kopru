@@ -32,7 +32,10 @@ fi
 # macOS: uygulama adı; App Store dışı dağıtım: kum havuzu kapalı (İndirilenler'e yazma, oturum açılışı),
 # ağ sunucusu/istemcisi açık
 if [[ -d macos/Runner ]]; then
-  sed -i.bak 's/^PRODUCT_NAME = .*/PRODUCT_NAME = Pusula Köprü/' macos/Runner/Configs/AppInfo.xcconfig
+  # Dosya adı ASCII (imzalama Türkçe karakterli adda düşüyor); görünen ad Info.plist'te
+  sed -i.bak 's/^PRODUCT_NAME = .*/PRODUCT_NAME = Pusula Kopru/' macos/Runner/Configs/AppInfo.xcconfig
+  plutil -replace CFBundleDisplayName -string "Pusula Köprü" macos/Runner/Info.plist 2>/dev/null \
+    || plutil -insert CFBundleDisplayName -string "Pusula Köprü" macos/Runner/Info.plist
   sed -i.bak 's/^PRODUCT_BUNDLE_IDENTIFIER = .*/PRODUCT_BUNDLE_IDENTIFIER = dev.oalabs.pusulaKopru/' macos/Runner/Configs/AppInfo.xcconfig
   for f in macos/Runner/DebugProfile.entitlements macos/Runner/Release.entitlements; do
     cat > "$f" <<'PLIST'
