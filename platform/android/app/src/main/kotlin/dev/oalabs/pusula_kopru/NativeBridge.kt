@@ -71,6 +71,17 @@ object NativeBridge {
                 "multicast" -> { acquireMulticast(); result.success(true) }
                 "ring" -> { ring(call.argument<String>("from") ?: "Bilgisayar"); result.success(true) }
                 "stopRing" -> { stopRing(); result.success(true) }
+                "allFilesGranted" -> result.success(Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager())
+                "requestAllFiles" -> {
+                    try {
+                        val i = if (Build.VERSION.SDK_INT >= 30)
+                            Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${app.packageName}"))
+                        else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}"))
+                        app.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        result.success(true)
+                    } catch (_: Exception) { result.success(false) }
+                }
+                "storageRoot" -> result.success(Environment.getExternalStorageDirectory().absolutePath)
                 "lostMode" -> { lostMode(call.argument<Boolean>("on") ?: false, call.argument<String>("msg") ?: ""); result.success(true) }
                 "unlockToDismiss" -> unlockToDismiss { ok -> main.post { result.success(ok) } }
                 "saveToDownloads" -> {

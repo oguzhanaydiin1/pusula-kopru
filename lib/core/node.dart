@@ -381,7 +381,7 @@ class Kopru extends ChangeNotifier {
   }
 
   /// Yanıt gerektiren iletiler: sunucu üzerinden de yanıt beklenir.
-  static const _needsReply = {'hs', 'mck', 'mlist', 'mthumb', 'mpull', 'notifReply', 'ping', 'locate', 'fileHave'};
+  static const _needsReply = {'hs', 'mck', 'mlist', 'mthumb', 'mpull', 'notifReply', 'ping', 'locate', 'fileHave', 'flist', 'fpull', 'fdel'};
 
   /// Bağlantı yolu: arayüzde "Aynı Wi-Fi · doğrudan" ya da "İnternet üzerinden · şifreli"
   bool viaRelay(Peer p) => !p.lanOnline && p.relayOnline;
@@ -965,6 +965,15 @@ class Kopru extends ChangeNotifier {
           if (paths.isNotEmpty) sendFiles(peer, paths, deleteAfter: true);
         }();
         return {'ok': true, 'n': wanted.length};
+      case 'flist' || 'fpull' || 'fdel':
+        // Telefonun bütün dosyaları: yalnız "Dosyalarıma bakılabilsin" açıksa ve "Tüm dosyalara erişim" verildiyse
+        if (!isPhone || !browseAllowed) return {'error': 'kapali'};
+        if (!await Native.allFilesGranted()) {
+          await Notifier.show(L('{0} telefonun dosyalarına bakmak istiyor', [peer.name]),
+              L('Pusula Köprü\'yü açıp "Tüm dosyalara erişim" iznini ver.'), always: true);
+          return {'error': 'izin'};
+        }
+        return await _phoneFiles(peer, m);
       case 'notif':
         if (!Platform.isWindows) return null;
         final n = PhoneNotif.fromMsg(m, peer.id);
@@ -2377,6 +2386,84 @@ class Kopru extends ChangeNotifier {
       'Doğrulandı: ${p.verifiedAt != null ? 'evet' : 'hayır'}',
     ].join('\n');
   }
+
+  // ---------------------------------------------------------------- telefonun bütün dosyaları
+
+  /// Telefonda: göreli yolu depolama kökü altında çözer; kökten çıkan (.., bağlantı) yollar reddedilir.
+  Future<String?> _phonePath(String rel) async {
+    final root = (await Native.storageRoot()) ?? '/storage/emulated/0';
+    final parts = rel.split('/').where((e) => e.isNotEmpty).toList();
+    if (parts.any((e) => e == '..' || e == '.')) return null;
+    final full = parts.isEmpty ? root : '$root/${parts.join('/')}';
+    try {
+      final type = FileSystemEntity.typeSync(full, followLinks: false);
+      if (type == FileSystemEntityType.link || type == FileSystemEntityType.notFound) return null;
+      final real = File(full).resolveSymbolicLinksSync();
+      final realRoot = Directory(root).resolveSymbolicLinksSync();
+      if (real != realRoot && !real.startsWith('$realRoot/')) return null;
+    } catch (_) {
+      return null;
+    }
+    return full;
+  }
+
+  Future<Map<String, dynamic>> _phoneFiles(Peer peer, Map<String, dynamic> m) async {
+    switch (m['t']) {
+      case 'flist':
+        final path = await _phonePath(m['path']?.toString() ?? '');
+        if (path == null || !Directory(path).existsSync()) return {'error': 'yok'};
+        final out = <PhoneEntry>[];
+        try {
+          for (final e in Directory(path).listSync(followLinks: false)) {
+            final name = e.path.split('/').last;
+            if (name.startsWith('.')) continue; // gizli dosyalar
+            if (e is Directory) {
+              out.add(PhoneEntry(name, true, 0, e.statSync().modified));
+            } else if (e is File) {
+              final st = e.statSync();
+              out.add(PhoneEntry(name, false, st.size, st.modified));
+            }
+            if (out.length >= 3000) break;
+          }
+        } catch (_) {}
+        out.sort((a, b) => a.dir != b.dir ? (a.dir ? -1 : 1) : a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+        return {'items': [for (final e in out) e.toJson()]};
+      case 'fpull':
+        final paths = <String>[];
+        for (final r in ((m['paths'] as List?) ?? const []).take(500)) {
+          final p = await _phonePath(r.toString());
+          if (p != null) paths.add(p);
+        }
+        if (paths.isNotEmpty) sendFiles(peer, paths);
+        return {'ok': true, 'n': paths.length};
+      case 'fdel':
+        var n = 0;
+        for (final r in ((m['paths'] as List?) ?? const []).take(500)) {
+          final p = await _phonePath(r.toString());
+          if (p == null || !File(p).existsSync()) continue; // yalnız dosyalar, klasörler silinmez
+          try {
+            File(p).deleteSync();
+            n++;
+          } catch (_) {}
+        }
+        return {'ok': true, 'n': n};
+    }
+    return {'error': 'yok'};
+  }
+
+  /// Bilgisayarda: telefonun bir klasörünü listele. Dönüş: (öğeler, hata kodu)
+  Future<(List<PhoneEntry>, String?)> phoneFiles(Peer p, String path) async {
+    final r = await _send(p, {'t': 'flist', 'path': path});
+    if (r == null) return (<PhoneEntry>[], 'baglanti');
+    if (r['error'] != null) return (<PhoneEntry>[], r['error'].toString());
+    return ([for (final j in (r['items'] as List? ?? const [])) PhoneEntry.fromJson(Map<String, dynamic>.from(j as Map))], null);
+  }
+
+  Future<bool> pullPhoneFiles(Peer p, List<String> paths) async =>
+      (await _send(p, {'t': 'fpull', 'paths': paths}))?['ok'] == true;
+
+  Future<int> deletePhoneFiles(Peer p, List<String> paths) async =>
+      ((await _send(p, {'t': 'fdel', 'paths': paths}))?['n'] as num?)?.toInt() ?? 0;
 
   // ---------------------------------------------------------------- kaybolma modu
 

@@ -62,6 +62,11 @@ class Native {
   static Future<void> ring(String from) => _call('ring', {'from': from});
   static Future<void> stopRing() => _call('stopRing');
 
+  /// Telefonun bütün dosyalarına erişim (Android 11+: "Tüm dosyalara erişim" özel izni)
+  static Future<bool> allFilesGranted() async => (await _call<bool>('allFilesGranted')) ?? false;
+  static Future<void> requestAllFiles() => _call('requestAllFiles');
+  static Future<String?> storageRoot() => _call<String>('storageRoot');
+
   /// Kaybolma modu: kilit ekranının üstünde mesaj ve kalıcı bildirim
   static Future<void> lostMode(bool on, String msg) => _call('lostMode', {'on': on, 'msg': msg});
 

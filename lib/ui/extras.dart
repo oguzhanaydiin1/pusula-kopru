@@ -11,6 +11,7 @@ import '../core/models.dart';
 import '../core/native.dart';
 import '../core/node.dart';
 import '../theme.dart';
+import 'files_ui.dart';
 import 'widgets.dart';
 
 // ============================================================ dokunmatik yüzey (telefon)
@@ -745,15 +746,18 @@ class _PhoneFilesDialogState extends State<PhoneFilesDialog> {
               ButtonSegment(value: 'img', label: Text(L('Fotoğraflar')), icon: Icon(Icons.image_outlined)),
               ButtonSegment(value: 'vid', label: Text(L('Videolar')), icon: Icon(Icons.movie_outlined)),
               ButtonSegment(value: 'dl', label: Text(L('İndirilenler')), icon: Icon(Icons.download_outlined)),
+              ButtonSegment(value: 'all', label: Text(L('Bütün dosyalar')), icon: Icon(Icons.folder_open_outlined)),
             ],
             selected: {_kind},
             onSelectionChanged: (v) {
               setState(() => _kind = v.first);
-              _load(reset: true);
+              if (_kind != 'all') _load(reset: true);
             },
           ),
           SizedBox(height: 12),
-          if (_errorText != null && _items.isEmpty)
+          if (_kind == 'all')
+            Expanded(child: PhoneBrowser(peer: widget.peer))
+          else if (_errorText != null && _items.isEmpty)
             Expanded(child: Center(child: Text(_errorText!, textAlign: TextAlign.center, style: oaBody(15, color: OA.text2, height: 1.5))))
           else if (_items.isEmpty && _loading)
             Expanded(child: Center(child: CircularProgressIndicator()))
@@ -812,12 +816,14 @@ class _PhoneFilesDialogState extends State<PhoneFilesDialog> {
             ),
         ]),
       ),
-      actions: [
-        Text(_selected.isEmpty ? L('Seçmek için dokun') : L('{0} seçili · {1}', [_selected.length, formatSize(total)]),
-            style: oaBody(14, color: OA.muted)),
-        SizedBox(width: 12),
-        FilledButton(onPressed: _selected.isEmpty ? null : _pull, child: Text(L('Bilgisayara al'))),
-      ],
+      actions: _kind == 'all'
+          ? null
+          : [
+              Text(_selected.isEmpty ? L('Seçmek için dokun') : L('{0} seçili · {1}', [_selected.length, formatSize(total)]),
+                  style: oaBody(14, color: OA.muted)),
+              SizedBox(width: 12),
+              FilledButton(onPressed: _selected.isEmpty ? null : _pull, child: Text(L('Bilgisayara al'))),
+            ],
     );
   }
 }

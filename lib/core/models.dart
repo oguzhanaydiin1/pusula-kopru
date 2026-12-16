@@ -449,3 +449,21 @@ class PairEvent {
         peerId: j['id']?.toString(),
       );
 }
+
+
+/// Telefonun dosya sistemindeki bir öğe (bilgisayardan gezerken).
+class PhoneEntry {
+  PhoneEntry(this.name, this.dir, this.size, this.date);
+  final String name;
+  final bool dir;
+  final int size;
+  final DateTime date;
+
+  Map<String, dynamic> toJson() => {'n': name, if (dir) 'd': true, 's': size, 'm': date.millisecondsSinceEpoch};
+  static PhoneEntry fromJson(Map<String, dynamic> j) => PhoneEntry(
+        j['n']?.toString() ?? '',
+        j['d'] == true,
+        (j['s'] as num?)?.toInt() ?? 0,
+        DateTime.fromMillisecondsSinceEpoch((j['m'] as num?)?.toInt() ?? 0),
+      );
+}

@@ -746,6 +746,22 @@ class _SettingsTabState extends State<_SettingsTab> with WidgetsBindingObserver 
               if (v && !await Native.mediaPermission()) await Native.requestMedia();
             },
           ),
+          if (k.browseAllowed)
+            FutureBuilder<bool>(
+              future: Native.allFilesGranted(),
+              builder: (context, snap) => snap.data == false
+                  ? Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton(
+                        onPressed: () async {
+                          await Native.requestAllFiles();
+                          if (mounted) setState(() {});
+                        },
+                        child: Text(L('Bütün dosyalar için: "Tüm dosyalara erişim" iznini ver')),
+                      ),
+                    )
+                  : SizedBox.shrink(),
+            ),
           SizedBox(height: 16),
           _switchRow(
             L('Telefonu bul: bilgisayar konumumu görebilsin'),
