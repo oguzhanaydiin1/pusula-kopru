@@ -178,9 +178,18 @@ class Oqs {
       final here = File('$exeDir\\oqs.dll');
       return DynamicLibrary.open(here.existsSync() ? here.path : 'oqs.dll');
     }
-    if (Platform.isAndroid || Platform.isLinux) return DynamicLibrary.open('liboqs.so');
-    if (Platform.isMacOS) return DynamicLibrary.open('liboqs.dylib');
+    if (Platform.isLinux || Platform.isMacOS) return DynamicLibrary.open(_bundled(Platform.isLinux ? 'liboqs.so' : 'liboqs.dylib'));
+    if (Platform.isAndroid) return DynamicLibrary.open('liboqs.so');
     throw UnsupportedError(Platform.operatingSystem);
+  }
+
+  /// Linux: uygulama klasöründeki lib/; macOS: .app/Contents/Frameworks. Yoksa sistemdeki.
+  static String _bundled(String name) {
+    final exeDir = File(Platform.resolvedExecutable).parent.path;
+    for (final c in ['$exeDir/lib/$name', '$exeDir/../Frameworks/$name', '$exeDir/$name']) {
+      if (File(c).existsSync()) return c;
+    }
+    return name;
   }
 
   static DynamicLibrary _openShim() {
@@ -188,15 +197,21 @@ class Oqs {
     if (custom != null && custom.isNotEmpty) {
       final dir = File(custom).parent.path;
       final sep = Platform.pathSeparator;
-      return DynamicLibrary.open(Platform.isWindows ? '$dir${sep}kopru_oqs.dll' : '$dir${sep}libkopru_oqs.so');
+      return DynamicLibrary.open(Platform.isWindows
+          ? '$dir${sep}kopru_oqs.dll'
+          : Platform.isMacOS
+              ? '$dir${sep}libkopru_oqs.dylib'
+              : '$dir${sep}libkopru_oqs.so');
     }
     if (Platform.isWindows) {
       final exeDir = File(Platform.resolvedExecutable).parent.path;
       final here = File('$exeDir\\kopru_oqs.dll');
       return DynamicLibrary.open(here.existsSync() ? here.path : 'kopru_oqs.dll');
     }
-    if (Platform.isAndroid || Platform.isLinux) return DynamicLibrary.open('libkopru_oqs.so');
-    if (Platform.isMacOS) return DynamicLibrary.open('libkopru_oqs.dylib');
+    if (Platform.isLinux || Platform.isMacOS) {
+      return DynamicLibrary.open(_bundled(Platform.isLinux ? 'libkopru_oqs.so' : 'libkopru_oqs.dylib'));
+    }
+    if (Platform.isAndroid) return DynamicLibrary.open('libkopru_oqs.so');
     throw UnsupportedError(Platform.operatingSystem);
   }
 

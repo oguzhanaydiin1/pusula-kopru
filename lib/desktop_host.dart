@@ -15,14 +15,15 @@ class DesktopHost with WindowListener, TrayListener {
   static final DesktopHost i = DesktopHost._();
 
   Future<void> init(List<String> args) async {
-    if (!Platform.isWindows) return;
+    if (!(Platform.isWindows || Platform.isMacOS || Platform.isLinux)) return;
     await windowManager.ensureInitialized();
     await windowManager.setPreventClose(true);
     await windowManager.setMinimumSize(Size(720, 560));
     windowManager.addListener(this);
 
     try {
-      await trayManager.setIcon('assets/icon/tray.ico');
+      await trayManager.setIcon(Platform.isWindows ? 'assets/icon/tray.ico' : 'assets/icon/tray.png',
+          isTemplate: Platform.isMacOS);
       await trayManager.setToolTip('Pusula Köprü');
       await trayManager.setContextMenu(Menu(items: [
         MenuItem(key: 'show', label: L('Pusula Köprü\'yü aç')),

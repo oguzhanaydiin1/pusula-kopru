@@ -22,6 +22,37 @@ if [[ -f windows/runner/Runner.rc ]]; then
   sed -i 's/VALUE "ProductName", "pusula_kopru"/VALUE "ProductName", "Pusula Köprü"/' windows/runner/Runner.rc
 fi
 
+# Linux: pencere başlığı
+if [[ -f linux/runner/my_application.cc ]]; then
+  sed -i 's/gtk_header_bar_set_title(header_bar, "pusula_kopru")/gtk_header_bar_set_title(header_bar, "Pusula Köprü")/' linux/runner/my_application.cc
+  sed -i 's/gtk_window_set_title(window, "pusula_kopru")/gtk_window_set_title(window, "Pusula Köprü")/' linux/runner/my_application.cc
+  sed -i 's/gtk_window_set_default_size(window, 1280, 720)/gtk_window_set_default_size(window, 1240, 820)/' linux/runner/my_application.cc
+fi
+
+# macOS: uygulama adı; App Store dışı dağıtım: kum havuzu kapalı (İndirilenler'e yazma, oturum açılışı),
+# ağ sunucusu/istemcisi açık
+if [[ -d macos/Runner ]]; then
+  sed -i.bak 's/^PRODUCT_NAME = .*/PRODUCT_NAME = Pusula Köprü/' macos/Runner/Configs/AppInfo.xcconfig
+  sed -i.bak 's/^PRODUCT_BUNDLE_IDENTIFIER = .*/PRODUCT_BUNDLE_IDENTIFIER = dev.oalabs.pusulaKopru/' macos/Runner/Configs/AppInfo.xcconfig
+  for f in macos/Runner/DebugProfile.entitlements macos/Runner/Release.entitlements; do
+    cat > "$f" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.app-sandbox</key>
+	<false/>
+	<key>com.apple.security.network.client</key>
+	<true/>
+	<key>com.apple.security.network.server</key>
+	<true/>
+</dict>
+</plist>
+PLIST
+  done
+  rm -f macos/Runner/Configs/AppInfo.xcconfig.bak
+fi
+
 if [[ -f android/app/src/main/AndroidManifest.xml ]]; then
   python3 scripts/android_ayarla.py
 fi

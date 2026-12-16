@@ -346,8 +346,8 @@ class _HomeTab extends StatelessWidget {
       (L('Fotoğraf gönder'), Icons.image_outlined, () => _pick(context, p, FileType.media)),
       (L('Panoyu gönder'), Icons.content_paste_go_outlined, () => _sendClip(context, p)),
       (L('Son ekran görüntüsü'), Icons.screenshot_outlined, () => _screenshot(context, p)),
-      if (p.isComputer) (L('Bilgisayarı kilitle'), Icons.lock_outline, () => _lock(context, p)),
-      if (p.isComputer) (L('Bilgisayarda yazdır'), Icons.print_outlined, () => _print(context, p)),
+      if (p.canControl) (L('Bilgisayarı kilitle'), Icons.lock_outline, () => _lock(context, p)),
+      if (p.canControl) (L('Bilgisayarda yazdır'), Icons.print_outlined, () => _print(context, p)),
     ];
     final running = k.active.toList();
     final inc = k.lastIncoming;

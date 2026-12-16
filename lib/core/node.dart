@@ -71,7 +71,37 @@ class Kopru extends ChangeNotifier {
   Kopru._();
   static final Kopru i = Kopru._();
 
-  final _secure = const FlutterSecureStorage();
+  // macOS: veri koruma anahtar zinciri imzalı (geliştirici hesaplı) uygulama ister; klasik anahtar zinciri yeter
+  final _secure = const FlutterSecureStorage(mOptions: MacOsOptions(useDataProtectionKeyChain: false));
+
+  /// Linux'ta anahtar zinciri (Secret Service) her masaüstünde yok: yoksa yalnız kullanıcının
+  /// okuyabildiği bir dosyaya (0600) düşülür.
+  File get _peersFile => File('$homeDir/.local/share/pusula-kopru/peers.json');
+
+  Future<String?> _readSecret(String key) async {
+    try {
+      final v = await _secure.read(key: key);
+      if (v != null || !Platform.isLinux) return v;
+    } catch (_) {
+      if (!Platform.isLinux) rethrow;
+    }
+    final f = _peersFile;
+    return f.existsSync() ? f.readAsStringSync() : null;
+  }
+
+  Future<void> _writeSecret(String key, String value) async {
+    try {
+      await _secure.write(key: key, value: value);
+      if (Platform.isLinux && _peersFile.existsSync()) _peersFile.deleteSync();
+      return;
+    } catch (_) {
+      if (!Platform.isLinux) rethrow;
+    }
+    final f = _peersFile;
+    f.parent.createSync(recursive: true);
+    f.writeAsStringSync(value, flush: true);
+    await Process.run('chmod', ['600', f.path]);
+  }
   late SharedPreferences _prefs;
 
   String myId = '';
@@ -234,7 +264,7 @@ class Kopru extends ChangeNotifier {
     if (myName.isEmpty) myName = await _defaultName();
 
     try {
-      final raw = await _secure.read(key: 'peers');
+      final raw = await _readSecret('peers');
       if (raw != null && raw.isNotEmpty) {
         for (final j in (jsonDecode(raw) as List)) {
           try {
@@ -271,10 +301,8 @@ class Kopru extends ChangeNotifier {
       };
       if (peers.isNotEmpty && background) Native.setBackground(true);
     }
-    if (Platform.isWindows) {
-      _applyAutostart(autostart);
-      _loadMacs();
-    }
+    if (Platform.isWindows) _loadMacs();
+    if (isDesktopOS && Platform.environment['KOPRU_HOME'] == null) _applyAutostart(autostart);
     await _startServer();
     await _startDiscovery();
 
@@ -429,6 +457,36 @@ class Kopru extends ChangeNotifier {
   }
 
   Future<void> _applyAutostart(bool on) async {
+    if (Platform.isLinux) {
+      // XDG otomatik başlatma: ~/.config/autostart/pusula-kopru.desktop
+      final f = File('$homeDir/.config/autostart/pusula-kopru.desktop');
+      try {
+        if (on) {
+          f.parent.createSync(recursive: true);
+          f.writeAsStringSync('[Desktop Entry]\nType=Application\nName=Pusula Köprü\nExec="${Platform.resolvedExecutable}" --hidden\nX-GNOME-Autostart-enabled=true\n');
+        } else if (f.existsSync()) {
+          f.deleteSync();
+        }
+      } catch (_) {}
+      return;
+    }
+    if (Platform.isMacOS) {
+      // Oturum açılınca: ~/Library/LaunchAgents/dev.oalabs.pusula-kopru.plist
+      final f = File('$homeDir/Library/LaunchAgents/dev.oalabs.pusula-kopru.plist');
+      try {
+        if (on) {
+          f.parent.createSync(recursive: true);
+          f.writeAsStringSync('<?xml version="1.0" encoding="UTF-8"?>\n'
+              '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+              '<plist version="1.0"><dict><key>Label</key><string>dev.oalabs.pusula-kopru</string>'
+              '<key>ProgramArguments</key><array><string>${Platform.resolvedExecutable}</string><string>--hidden</string></array>'
+              '<key>RunAtLoad</key><true/></dict></plist>\n');
+        } else if (f.existsSync()) {
+          f.deleteSync();
+        }
+      } catch (_) {}
+      return;
+    }
     if (!Platform.isWindows) return;
     const key = r'HKCU\Software\Microsoft\Windows\CurrentVersion\Run';
     try {
@@ -507,7 +565,7 @@ class Kopru extends ChangeNotifier {
   }
 
   Future<void> _savePeers() async {
-    await _secure.write(key: 'peers', value: jsonEncode(peers.map((p) => p.toJson()).toList()));
+    await _writeSecret('peers', jsonEncode(peers.map((p) => p.toJson()).toList()));
   }
 
   void _addClip(String text, String from) {
@@ -1974,7 +2032,7 @@ class Kopru extends ChangeNotifier {
   bool canWake(Peer p) => _prefs.getString('mac:${p.id}') != null;
 
   void _batteryAlert(Peer p) {
-    if (!Platform.isWindows || !batteryAlerts || p.battery == null) return;
+    if (!isDesktopOS || !batteryAlerts || p.battery == null) return;
     final b = p.battery!;
     String? kind;
     if (!p.charging && b <= 15) kind = 'low';
@@ -2562,6 +2620,7 @@ class Kopru extends ChangeNotifier {
     phoneNotifs.clear();
     try {
       await _secure.delete(key: 'peers');
+      if (_peersFile.existsSync()) _peersFile.deleteSync();
     } catch (_) {}
     for (final key in ['history', 'pairLog', 'paused', 'nonces', 'selected', 'backupReceived']) {
       await _prefs.remove(key);
@@ -2933,6 +2992,11 @@ class Kopru extends ChangeNotifier {
       if (!d.existsSync()) d.createSync(recursive: true);
       return d;
     }
+    if ((Platform.isMacOS || Platform.isLinux) && Platform.environment['KOPRU_HOME'] == null) {
+      final d = Directory('$homeDir/Downloads/Pusula Köprü');
+      if (!d.existsSync()) d.createSync(recursive: true);
+      return d;
+    }
     final d = Directory('${(await getTemporaryDirectory()).path}/gelen');
     if (!d.existsSync()) d.createSync(recursive: true);
     return d;
@@ -3229,7 +3293,15 @@ class Kopru extends ChangeNotifier {
       Notifier.show(title, body,
           uri: Platform.isAndroid && single ? loc : null,
           mime: _recvMime,
-          onClick: Platform.isWindows && loc != null ? () => Process.run('explorer.exe', ['/select,', loc]) : null);
+          onClick: loc == null
+              ? null
+              : Platform.isWindows
+                  ? () => Process.run('explorer.exe', ['/select,', loc])
+                  : Platform.isMacOS
+                      ? () => Process.run('open', ['-R', loc])
+                      : Platform.isLinux
+                          ? () => Process.run('xdg-open', [File(loc).parent.path])
+                          : null);
       _recvNames.clear();
     });
   }
@@ -3265,6 +3337,10 @@ class Kopru extends ChangeNotifier {
       if (File(loc).existsSync()) {
         await Process.run('explorer.exe', ['/select,', loc]);
       }
+    } else if (Platform.isMacOS) {
+      if (File(loc).existsSync()) await Process.run('open', ['-R', loc]);
+    } else if (Platform.isLinux) {
+      if (File(loc).existsSync()) await Process.run('xdg-open', [File(loc).parent.path]);
     }
   }
 

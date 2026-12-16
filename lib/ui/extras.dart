@@ -861,10 +861,11 @@ class _ThumbState extends State<_Thumb> {
 
 /// Bilgisayar: yedek klasörünü aç.
 Future<void> openFolder(String path) async {
-  if (!Platform.isWindows) return;
   final d = Directory(path);
   if (!d.existsSync()) d.createSync(recursive: true);
-  await Process.run('explorer.exe', [path]);
+  if (Platform.isWindows) await Process.run('explorer.exe', [path]);
+  if (Platform.isMacOS) await Process.run('open', [path]);
+  if (Platform.isLinux) await Process.run('xdg-open', [path]);
 }
 
 

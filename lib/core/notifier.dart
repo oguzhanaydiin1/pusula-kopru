@@ -16,7 +16,7 @@ class Notifier {
   static Future<bool> Function()? windowFocused;
 
   static Future<void> init() async {
-    if (!Platform.isWindows || _ready) return;
+    if (!(Platform.isWindows || Platform.isMacOS || Platform.isLinux) || _ready) return;
     try {
       await localNotifier.setup(appName: 'Pusula Köprü', shortcutPolicy: ShortcutPolicy.requireCreate);
       _ready = true;
@@ -31,7 +31,7 @@ class Notifier {
       await Native.notify(title, body, uri: uri, mime: mime, url: url);
       return;
     }
-    if (!Platform.isWindows || !_ready) return;
+    if (!(Platform.isWindows || Platform.isMacOS || Platform.isLinux) || !_ready) return;
     if (!always && windowFocused != null && await windowFocused!()) return;
     try {
       final n = LocalNotification(title: title, body: body);

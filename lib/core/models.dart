@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import '../l10n.dart';
@@ -91,7 +92,10 @@ class Peer {
   DateTime? clipAt;
 
   bool get isPhone => platform == 'android';
-  bool get isComputer => platform == 'windows';
+  bool get isComputer => platform == 'windows' || platform == 'macos' || platform == 'linux';
+
+  /// Fare/klavye, kilitleme, kapatma ve yazdırma şimdilik yalnız Windows'ta
+  bool get canControl => platform == 'windows';
 
   /// Aynı ağda, doğrudan bağlı
   bool get lanOnline => lastSeen != null && DateTime.now().difference(lastSeen!) < const Duration(seconds: 20);
@@ -470,3 +474,10 @@ class PhoneEntry {
         DateTime.fromMillisecondsSinceEpoch((j['m'] as num?)?.toInt() ?? 0),
       );
 }
+
+
+/// Masaüstü (Windows, macOS, Linux)
+bool get isDesktopOS => Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+
+/// Kullanıcının ev klasörü (masaüstünde)
+String get homeDir => Platform.environment[Platform.isWindows ? 'USERPROFILE' : 'HOME'] ?? Directory.systemTemp.path;

@@ -417,7 +417,7 @@ class _DesktopHomeState extends State<DesktopHome> {
               icon: p.charging ? Icons.battery_charging_full : Icons.battery_std_outlined,
               label: L('Pil %{0}{1}', [p.battery, p.charging ? L(' · şarjda') : '']),
             ),
-          OAChip(label: p.isPhone ? 'Android' : 'Windows'),
+          OAChip(label: switch (p.platform) { 'android' => 'Android', 'macos' => 'macOS', 'linux' => 'Linux', _ => 'Windows' }),
         ]),
         if (p.isPhone) ...[
           SizedBox(height: 16),
@@ -1019,17 +1019,19 @@ class _SettingsDialogState extends State<SettingsDialog> {
               ),
               Switch(value: k.relayOn, onChanged: k.setRelay),
             ]),
-            SizedBox(height: 16),
-            _SettingSwitch(
-              title: L('Telefon uzaklaşınca bilgisayarı kilitle'),
-              text: L('Telefon 2 dakika boyunca aynı Wi-Fi\'de görünmezse bilgisayar kilitlenir.'),
-              value: k.autoLock,
-              onChanged: k.setAutoLock,
-            ),
+            if (Platform.isWindows) ...[
+              SizedBox(height: 16),
+              _SettingSwitch(
+                title: L('Telefon uzaklaşınca bilgisayarı kilitle'),
+                text: L('Telefon 2 dakika boyunca aynı Wi-Fi\'de görünmezse bilgisayar kilitlenir.'),
+                value: k.autoLock,
+                onChanged: k.setAutoLock,
+              ),
+            ],
             SizedBox(height: 16),
             _SettingSwitch(
               title: L('Telefonun pili azalınca ya da dolunca haber ver'),
-              text: L('%15\'in altına inince ve şarj dolunca Windows bildirimi.'),
+              text: L('%15\'in altına inince ve şarj dolunca bildirim.'),
               value: k.batteryAlerts,
               onChanged: k.setBatteryAlerts,
             ),
@@ -1037,23 +1039,25 @@ class _SettingsDialogState extends State<SettingsDialog> {
             Row(children: [
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(L('Windows açılınca başlat'), style: oaBody(15, weight: FontWeight.w600)),
-                  Text(L('Pencereyi kapatınca saat yanındaki simgeye iner, gelenleri almaya devam eder.'),
+                  Text(Platform.isWindows ? L('Windows açılınca başlat') : L('Oturum açılınca başlat'), style: oaBody(15, weight: FontWeight.w600)),
+                  Text(Platform.isMacOS ? L('Pencereyi kapatınca menü çubuğuna iner, gelenleri almaya devam eder.') : L('Pencereyi kapatınca saat yanındaki simgeye iner, gelenleri almaya devam eder.'),
                       style: oaBody(13, color: OA.muted)),
                 ]),
               ),
               Switch(value: k.autostart, onChanged: k.setAutostart),
             ]),
-            SizedBox(height: 16),
-            Text(L('Gezgin\'de bir dosyaya sağ tıkla → "Pusula Köprü ile telefona gönder" (Windows 11\'de önce "Diğer seçenekleri göster").'),
-                style: oaBody(13, color: OA.muted, height: 1.4)),
+            if (Platform.isWindows) ...[
+              SizedBox(height: 16),
+              Text(L('Gezgin\'de bir dosyaya sağ tıkla → "Pusula Köprü ile telefona gönder" (Windows 11\'de önce "Diğer seçenekleri göster").'),
+                  style: oaBody(13, color: OA.muted, height: 1.4)),
+            ],
             SizedBox(height: 16),
             Text(L('Gelen dosyalar'), style: oaBody(13, color: OA.muted, weight: FontWeight.w600)),
             SizedBox(height: 6),
             Row(children: [
               Expanded(child: Text(_folder ?? '', style: oaBody(14, color: OA.text2))),
               TextButton(
-                onPressed: _folder == null ? null : () => Process.run('explorer.exe', [_folder!]),
+                onPressed: _folder == null ? null : () => openFolder(_folder!),
                 child: Text(L('Klasörü aç')),
               ),
             ]),

@@ -6,10 +6,11 @@
 # Yanında küçük bir yardımcı da derlenir (scripts/kopru_oqs): Classic McEliece'i büyük yığınlı bir iş
 # parçacığında çalıştırır (taşınabilir uygulaması 1 MB'tan fazla yığın ister).
 #
-# Kullanım: bash scripts/liboqs_derle.sh windows|android|linux <çıktı-klasörü>
+# Kullanım: bash scripts/liboqs_derle.sh windows|android|linux|macos <çıktı-klasörü>
 #   windows → <çıktı>/oqs.dll, <çıktı>/kopru_oqs.dll
 #   android → <çıktı>/<abi>/liboqs.so, <çıktı>/<abi>/libkopru_oqs.so  (arm64-v8a, armeabi-v7a, x86_64)
-#   linux   → <çıktı>/liboqs.so, <çıktı>/libkopru_oqs.so  (imzalama ve testler için)
+#   linux   → <çıktı>/liboqs.so, <çıktı>/libkopru_oqs.so
+#   macos   → <çıktı>/liboqs.dylib, <çıktı>/libkopru_oqs.dylib  (arm64 + x86_64)
 set -euo pipefail
 
 LIBOQS_VERSION="0.16.0"
@@ -85,6 +86,22 @@ case "$target" in
       cp -L "$work/k-$abi/libkopru_oqs.so" "$out/$abi/libkopru_oqs.so"
       "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded "$out/$abi/libkopru_oqs.so"
     done
+    ;;
+  macos)
+    # Apple Silicon ve Intel için ayrı ayrı derlenip tek (universal) dosyada birleştirilir
+    for arch in arm64 x86_64; do
+      cmake -S "$work" -B "$work/b-mac-$arch" "${common[@]}" \
+        -DCMAKE_OSX_ARCHITECTURES="$arch" -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15 >/dev/null
+      cmake --build "$work/b-mac-$arch" --parallel >/dev/null
+      cmake -S "$shim" -B "$work/k-mac-$arch" -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_OSX_ARCHITECTURES="$arch" -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15 >/dev/null
+      cmake --build "$work/k-mac-$arch" >/dev/null
+    done
+    lipo -create "$work/b-mac-arm64/lib/liboqs.dylib" "$work/b-mac-x86_64/lib/liboqs.dylib" -output "$out/liboqs.dylib"
+    lipo -create "$work/k-mac-arm64/libkopru_oqs.dylib" "$work/k-mac-x86_64/libkopru_oqs.dylib" -output "$out/libkopru_oqs.dylib"
+    install_name_tool -id @rpath/liboqs.dylib "$out/liboqs.dylib"
+    install_name_tool -id @rpath/libkopru_oqs.dylib "$out/libkopru_oqs.dylib"
+    lipo -info "$out/liboqs.dylib"
     ;;
   *)
     echo "Bilinmeyen hedef: $target"; exit 2 ;;

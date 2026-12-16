@@ -109,6 +109,90 @@ jobs:
             Pusula-Kopru-Windows.zip
 
 
+  # macOS ve Linux (taslak): yalnız deneme dosyası olarak; henüz sürüme eklenmez
+  linux:
+    name: Linux (.tar.gz)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Sürüm numarası
+        id: ver
+        run: echo "v=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')" >> "$GITHUB_OUTPUT"
+      - name: Gereken paketler
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev \
+            libsecret-1-dev libjsoncpp-dev libayatana-appindicator3-dev libnotify-dev
+      - name: Flutter (stable)
+        run: |
+          git clone --quiet --depth 1 --branch stable https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: liboqs (önbellek)
+        id: oqs
+        uses: actions/cache@v4
+        with:
+          path: oqs-out
+          key: liboqs-linux-${{ hashFiles('scripts/liboqs_derle.sh', 'scripts/kopru_oqs/**') }}
+      - name: liboqs derle
+        if: steps.oqs.outputs.cache-hit != 'true'
+        run: bash scripts/liboqs_derle.sh linux oqs-out
+      - name: Platform klasörünü hazırla
+        run: bash scripts/platform_hazirla.sh linux
+      - run: flutter pub get
+      - name: Derle
+        run: bash scripts/ozetle.sh linux flutter build linux --release --dart-define=APP_VERSION=${{ steps.ver.outputs.v }}
+      - name: Paketle
+        run: |
+          b=build/linux/x64/release/bundle
+          cp oqs-out/liboqs.so oqs-out/libkopru_oqs.so "$b/lib/"
+          cp assets/icon/icon.png "$b/pusula-kopru.png"
+          printf '[Desktop Entry]\nType=Application\nName=Pusula Köprü\nExec=pusula_kopru\nIcon=pusula-kopru\nCategories=Network;FileTransfer;\n' > "$b/pusula-kopru.desktop"
+          mv "$b" pusula-kopru
+          tar -czf Pusula-Kopru-Linux.tar.gz pusula-kopru
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pusula-Kopru-Linux
+          path: Pusula-Kopru-Linux.tar.gz
+
+  macos:
+    name: macOS (.zip)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Sürüm numarası
+        id: ver
+        run: echo "v=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')" >> "$GITHUB_OUTPUT"
+      - name: Flutter (stable)
+        run: |
+          git clone --quiet --depth 1 --branch stable https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: liboqs (önbellek)
+        id: oqs
+        uses: actions/cache@v4
+        with:
+          path: oqs-out
+          key: liboqs-macos-${{ hashFiles('scripts/liboqs_derle.sh', 'scripts/kopru_oqs/**') }}
+      - name: liboqs derle
+        if: steps.oqs.outputs.cache-hit != 'true'
+        run: bash scripts/liboqs_derle.sh macos oqs-out
+      - name: Platform klasörünü hazırla
+        run: bash scripts/platform_hazirla.sh macos
+      - run: flutter pub get
+      - name: Derle
+        run: bash scripts/ozetle.sh macos flutter build macos --release --dart-define=APP_VERSION=${{ steps.ver.outputs.v }}
+      - name: Paketle
+        run: |
+          app="$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -n 1)"
+          mkdir -p "$app/Contents/Frameworks"
+          cp oqs-out/liboqs.dylib oqs-out/libkopru_oqs.dylib "$app/Contents/Frameworks/"
+          # Geçici (ad-hoc) imza: Apple geliştirici hesabı olmadan; ilk açılışta sağ tık → Aç gerekir
+          codesign --force --deep --sign - "$app"
+          ditto -c -k --keepParent "$app" Pusula-Kopru-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pusula-Kopru-macOS
+          path: Pusula-Kopru-macOS.zip
+
   android:
     name: Android (.apk)
     runs-on: ubuntu-latest
