@@ -352,18 +352,56 @@ object NativeBridge {
         return out.absolutePath
     }
 
-    fun openUri(uri: String, mime: String?): Boolean {
-        if (!uri.startsWith("content://")) return openDownloads()
-        return try {
-            val u = Uri.parse(uri)
-            val i = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(u, mime ?: app.contentResolver.getType(u) ?: "*/*")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    /**
+     * Gelen dosyayı uygun uygulamada açar. Dönüş: "ok", "izin" (APK: önce "bu kaynaktan yükle" izni
+     * gerekiyor, ayar ekranı açıldı) ya da "yok" (dosya yok ya da açacak uygulama yok).
+     */
+    fun openUri(uri: String, mime: String?): String {
+        val u: Uri = try {
+            if (uri.startsWith("content://")) Uri.parse(uri)
+            else {
+                val f = File(uri)
+                if (!f.exists()) return "yok"
+                androidx.core.content.FileProvider.getUriForFile(app, "${app.packageName}.dosyalar", f)
             }
-            app.startActivity(Intent.createChooser(i, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            true
         } catch (_: Exception) {
-            false
+            return "yok"
+        }
+        val type = mime?.takeIf { it.isNotBlank() } ?: app.contentResolver.getType(u) ?: "*/*"
+        if (type == "application/vnd.android.package-archive" && Build.VERSION.SDK_INT >= 26 &&
+            !app.packageManager.canRequestPackageInstalls()
+        ) {
+            try {
+                app.startActivity(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (_: Exception) {}
+            return "izin"
+        }
+        val view = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(u, type)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            clipData = android.content.ClipData.newRawUri("", u)
+        }
+        return try {
+            app.startActivity(view)
+            "ok"
+        } catch (_: android.content.ActivityNotFoundException) {
+            try {
+                // Türüne uygun uygulama yok: her şeyi açabilenleri sor
+                val any = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(u, "*/*")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    clipData = android.content.ClipData.newRawUri("", u)
+                }
+                app.startActivity(Intent.createChooser(any, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                "ok"
+            } catch (_: Exception) {
+                if (openDownloads()) "ok" else "yok"
+            }
+        } catch (_: Exception) {
+            "yok"
         }
     }
 

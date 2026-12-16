@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Gelen dosyaları başka uygulamada açmak için (Android 7-9: İndirilenler'deki dosya yolu) -->
+<paths>
+    <external-path name="dis" path="." />
+    <cache-path name="onbellek" path="." />
+    <files-path name="dosyalar" path="." />
+</paths>

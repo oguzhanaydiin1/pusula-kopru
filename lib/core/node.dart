@@ -3236,7 +3236,8 @@ class Kopru extends ChangeNotifier {
       if (Platform.isAndroid) {
         location = await Native.saveToDownloads(part.path, name, mimeFor(name), sub: sub);
       } else {
-        final target = sub.isEmpty ? dir : Directory('${dir.path}\\${sub.replaceAll('/', '\\')}');
+        final sep = Platform.pathSeparator;
+        final target = sub.isEmpty ? dir : Directory('${dir.path}$sep${sub.replaceAll('/', sep)}');
         if (!target.existsSync()) target.createSync(recursive: true);
         final dest = _unique(target, name);
         await part.rename(dest.path);
@@ -3248,6 +3249,7 @@ class Kopru extends ChangeNotifier {
     }
     t.state = location != null ? 'done' : 'failed';
     t.done = size;
+    t.location = location;
     await _addHistory(HistoryItem(
       kind: 'file',
       name: name,
@@ -3324,15 +3326,18 @@ class Kopru extends ChangeNotifier {
     }
   }
 
-  Future<void> openHistoryItem(HistoryItem h) async {
-    final loc = h.location;
-    if (loc == null) return;
+  /// Gelen dosyayı aç. Telefonda dosyanın kendisini uygun uygulamada açar (APK'da kurulum ekranı).
+  /// Dönüş: null (açıldı) ya da kullanıcıya gösterilecek açıklama.
+  Future<String?> openHistoryItem(HistoryItem h) => openReceived(h.location, h.mime ?? mimeFor(h.name));
+
+  Future<String?> openReceived(String? loc, String? mime) async {
+    if (loc == null) return L('Dosya bulunamadı.');
     if (Platform.isAndroid) {
-      if (loc.startsWith('content://')) {
-        await Native.openUri(loc, h.mime);
-      } else {
-        await Native.openDownloads();
-      }
+      return switch (await Native.openUri(loc, mime)) {
+        'ok' => null,
+        'izin' => L('APK kurmak için Pusula Köprü\'ye "Bu kaynaktan yüklemeye izin ver"i aç, sonra dosyaya tekrar dokun.'),
+        _ => L('Dosya açılamadı. Silinmiş ya da taşınmış olabilir.'),
+      };
     } else if (Platform.isWindows) {
       if (File(loc).existsSync()) {
         await Process.run('explorer.exe', ['/select,', loc]);
@@ -3342,6 +3347,7 @@ class Kopru extends ChangeNotifier {
     } else if (Platform.isLinux) {
       if (File(loc).existsSync()) await Process.run('xdg-open', [File(loc).parent.path]);
     }
+    return null;
   }
 
   @override

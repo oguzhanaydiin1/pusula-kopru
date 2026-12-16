@@ -168,7 +168,8 @@ class HistoryTile extends StatelessWidget {
     return InkWell(
       onTap: () async {
         if (canOpen) {
-          await Kopru.i.openHistoryItem(h);
+          final err = await Kopru.i.openHistoryItem(h);
+          if (err != null && context.mounted) showSnack(context, err);
         } else if (h.kind == 'link') {
           await openLink(h.name);
         } else if (h.kind == 'text') {

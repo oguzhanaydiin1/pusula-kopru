@@ -96,8 +96,16 @@ class Native {
     return _ch.invokeMethod<String>('saveToDownloads', {'path': path, 'name': name, 'mime': mime, 'sub': sub});
   }
 
-  static Future<bool> openUri(String uri, String? mime) async =>
-      await _call<bool>('openUri', {'uri': uri, 'mime': mime}) ?? false;
+  /// Gelen dosyayı uygun uygulamada aç (content:// ya da dosya yolu). "ok" | "izin" | "yok"
+  static Future<String> openUri(String uri, String? mime) async {
+    if (!Platform.isAndroid) return 'yok';
+    try {
+      final r = await _ch.invokeMethod<Object>('openUri', {'uri': uri, 'mime': mime});
+      return r is String ? r : (r == true ? 'ok' : 'yok');
+    } catch (_) {
+      return 'yok';
+    }
+  }
 
   static Future<bool> openDownloads() async => await _call<bool>('openDownloads') ?? false;
 

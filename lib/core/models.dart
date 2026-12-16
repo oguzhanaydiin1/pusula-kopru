@@ -243,6 +243,7 @@ class ActiveTransfer {
   int retries = 0;
   DateTime? pausedAt;
   int startChunk = 0; // gönderen: bu parçadan başla
+  String? location; // alıcı: kaydedildiği yer (dokununca açmak için)
 }
 
 /// Başka cihazdan gelen son metin ya da bağlantı.

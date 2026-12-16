@@ -714,7 +714,16 @@ class TransferRow extends StatelessWidget {
       _ => OA.amber,
     };
     final paused = t.state == 'paused';
-    return Padding(
+    final canOpen = t.incoming && t.state == 'done' && t.location != null;
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: !canOpen
+          ? null
+          : () async {
+              final err = await Kopru.i.openReceived(t.location, mimeFor(t.name));
+              if (err != null && context.mounted) showSnack(context, err);
+            },
+      child: Padding(
       padding: EdgeInsets.symmetric(vertical: 8),
       child: Row(children: [
         IconBox(fileIcon(t.name), size: 44, color: OA.text2),
@@ -760,6 +769,7 @@ class TransferRow extends StatelessWidget {
           ]),
         ),
       ]),
+    ),
     );
   }
 }
