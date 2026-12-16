@@ -52,6 +52,9 @@ List<_Section> get _sections => [
       _Section('hakkinda', L('Hakkında'), Icons.info_outline, L('Sürüm ve güncellemeler')),
     ];
 
+/// Büyük harf; Türkçede i → İ, ı → I.
+String _upper(String s) => Lang.en ? s.toUpperCase() : s.replaceAll('i', 'İ').replaceAll('ı', 'I').toUpperCase();
+
 /// Ayarlar. Telefonda alt menünün "Ayarlar" sekmesinde gömülü ([embedded]); bilgisayarda tam ekran açılır.
 class SettingsView extends StatefulWidget {
   const SettingsView({super.key, this.embedded = false, this.initial});
@@ -168,7 +171,7 @@ class _SettingsViewState extends State<SettingsView> with WidgetsBindingObserver
         if (head != null)
           Padding(
             padding: EdgeInsets.fromLTRB(18, 12, 18, 2),
-            child: Text(head.toLocaleUpperCase(),
+            child: Text(_upper(head),
                 style: oaBody(12, color: OA.faint, weight: FontWeight.w600).copyWith(letterSpacing: 0.8)),
           ),
         for (var i = 0; i < rows.length; i++) ...[
