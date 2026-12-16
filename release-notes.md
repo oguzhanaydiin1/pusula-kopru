@@ -1,5 +1,16 @@
 # Sürüm notları
 
+## 1.2.0
+- **Kaldığı yerden sürdürme:** Wi-Fi kopunca büyük dosya baştan gitmez; aynı Wi-Fi'ye dönünce kaldığı yerden sürer.
+- **Bekleyen dosyalar:** Telefon uzaktayken gönderdiğin dosyalar sıraya girer, iki cihaz aynı Wi-Fi'ye gelince kendiliğinden gider. Küçükler sunucu üzerinden hemen gider.
+- **Güvenlik numarası:** Cihaz menüsünde; iki ekranda aynı 30 rakam görünüyorsa eşleşmenin arasına kimse girmemiştir.
+- **Yeni eşleşme uyarısı ve eşleşme geçmişi:** Bilgisayarınla yeni bir cihaz eşleşince telefonuna haber gelir; sen değilsen tek dokunuşla kaldırırsın.
+- **Bağlantı durumu:** Doğrudan mı sunucu üzerinden mi, gecikme, hız ve açık şifreleme katmanları tek ekranda.
+- **Telefonu bul → kaybolma modu:** Bilgisayardan kilit ekranına mesaj yazdır, telefonu çaldır; gerekirse telefondaki Köprü verilerini uzaktan sil.
+- **Telefonun bütün dosyaları:** Bilgisayardan telefonun klasörlerini gez, seçtiklerini al ya da sil.
+- **Arama kayıtları kaldırıldı.**
+- **Düzeltmeler:** Ağ yokken ya da eşleşme sırasında uygulamanın kapanması; kopan aktarımın sonsuza kadar sürmesi; yarım kalan dosyalar; telefondan alınan dosyaların adı; Bluetooth cihaz adları; şifre gibi görünen metinlerin geçmişe yazılması.
+
 ## 1.1.1
 - **Güvenlik denetimi düzeltmeleri:** 1.1'in kapsamlı güvenlik denetiminde bulunan 11 sorunun hepsi kapatıldı. Şifreleme katmanı denetimde kırılamamıştı; düzeltmeler eşleştirme ve ağ tarafında.
 - **Kodla eşleştirme artık SPAKE2 ile:** 6 haneli kod ağdan geçmez ve araya giren biri onu kayıttan çözemez. Kod 10 kez yanlış girilirse pencere kilitlenir. Kodla eşleştirmek için iki cihaz da 1.1.1 olmalı; QR ile eşleştirme her sürümde çalışır.
