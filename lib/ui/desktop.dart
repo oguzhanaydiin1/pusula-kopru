@@ -696,7 +696,7 @@ class TransferRow extends StatelessWidget {
       'failed' => L('Olmadı'),
       'cancelled' => L('İptal'),
       'waiting' => L('Sırada'),
-      'paused' => L('Duraklatıldı · %{0}', [(t.fraction * 100).round()]),
+      'paused' => t.done == 0 ? L('Bekliyor') : L('Duraklatıldı · %{0}', [(t.fraction * 100).round()]),
       _ => '%${(t.fraction * 100).round()}',
     };
     final color = switch (t.state) {
@@ -736,7 +736,9 @@ class TransferRow extends StatelessWidget {
                   child: Text(
                     t.incoming
                         ? L('Bağlantı koptu. Gönderen aynı Wi-Fi\'ye dönünce kaldığı yerden sürer.')
-                        : L('Bağlantı koptu. Aynı Wi-Fi\'ye dönünce kendiliğinden sürer.'),
+                        : t.done == 0
+                            ? L('Bekliyor. İki cihaz aynı Wi-Fi\'ye gelince kendiliğinden gidecek.')
+                            : L('Bağlantı koptu. Aynı Wi-Fi\'ye dönünce kendiliğinden sürer.'),
                     style: oaBody(12, color: OA.muted),
                   ),
                 ),

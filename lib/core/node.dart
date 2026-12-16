@@ -243,6 +243,7 @@ class Kopru extends ChangeNotifier {
         }
       }
     } catch (_) {}
+    _loadPaused();
 
     if (Platform.isWindows && await _otherInstance()) {
       // Pusula Köprü zaten açık: onun penceresi öne geldi, bu kopya kapanır.
@@ -2285,6 +2286,7 @@ class Kopru extends ChangeNotifier {
       if (t.paused) {
         _paused.remove(t.id);
         t.state = 'cancelled';
+        _savePaused();
       }
     }
     _cleanupLater();
@@ -2370,12 +2372,67 @@ class Kopru extends ChangeNotifier {
     t.pausedAt ??= DateTime.now();
     t.speed = 0;
     _paused[t.id] = (p.id, f, t);
+    _savePaused();
     notifyListeners();
+  }
+
+  /// Sunucu üzerinden hemen gönderilecek en büyük dosya (ayar; üstü aynı Wi-Fi'yi bekler)
+  int get relaySendLimit => _prefs.getInt('relaySendLimit') ?? kRelayMax;
+  Future<void> setRelaySendLimit(int v) async {
+    await _prefs.setInt('relaySendLimit', v);
+    notifyListeners();
+  }
+
+  /// Bekleyen dosyalar: bir cihaza giden, sırası gelmemiş ya da yarıda kalmış aktarımlar
+  List<ActiveTransfer> waitingFor(Peer p) =>
+      [for (final e in _paused.values) if (e.$1 == p.id) e.$3];
+
+  void _savePaused() {
+    final list = [
+      for (final e in _paused.values)
+        {
+          'peer': e.$1,
+          'path': e.$2.path,
+          'id': e.$3.id,
+          'name': e.$3.name,
+          'size': e.$3.size,
+          'batch': e.$3.batch,
+          if (e.$3.dir.isNotEmpty) 'dir': e.$3.dir,
+          'at': (e.$3.pausedAt ?? DateTime.now()).millisecondsSinceEpoch,
+        }
+    ];
+    unawaited(_prefs.setString('paused', jsonEncode(list)));
+  }
+
+  void _loadPaused() {
+    try {
+      final raw = _prefs.getString('paused');
+      if (raw == null) return;
+      for (final j in (jsonDecode(raw) as List).cast<Map>()) {
+        final f = File(j['path'].toString());
+        final at = DateTime.fromMillisecondsSinceEpoch((j['at'] as num).toInt());
+        if (!f.existsSync() || DateTime.now().difference(at) > const Duration(days: 3)) continue;
+        final t = ActiveTransfer(
+          id: j['id'].toString(),
+          name: j['name'].toString(),
+          size: (j['size'] as num).toInt(),
+          incoming: false,
+          peerId: j['peer'].toString(),
+          batch: j['batch']?.toString() ?? j['id'].toString(),
+          dir: j['dir']?.toString() ?? '',
+        )
+          ..state = 'paused'
+          ..pausedAt = at;
+        active.add(t);
+        _paused[t.id] = (t.peerId, f, t);
+      }
+    } catch (_) {}
   }
 
   /// Cihaz yeniden görülünce (aynı Wi-Fi) ya da kullanıcı "Şimdi dene" deyince.
   Future<void> resumeTransfers({String? peerId, String? only}) async {
     final now = DateTime.now();
+    final sent = <ActiveTransfer>[];
     for (final e in _paused.entries.toList()) {
       final (pid, f, t) = e.value;
       if (only != null && t.id != only) continue;
@@ -2383,11 +2440,13 @@ class Kopru extends ChangeNotifier {
       final p = peerById(pid);
       if (p == null || !f.existsSync() || now.difference(t.pausedAt ?? now) > const Duration(days: 3)) {
         _paused.remove(e.key);
+        _savePaused();
         t.state = 'failed';
         continue;
       }
       if (t.state == 'running') continue;
       _paused.remove(e.key);
+      _savePaused();
       t.retries++;
       await _sendFile(p, f, t);
       if (t.paused) continue;
@@ -2404,6 +2463,11 @@ class Kopru extends ChangeNotifier {
         ok: t.state == 'done',
       ));
       _cleanupLater();
+      sent.add(t);
+    }
+    if (sent.isNotEmpty && sent.every((t) => t.state == 'done') && !_paused.values.any((e) => e.$1 == peerId)) {
+      final p = peerById(peerId);
+      unawaited(Notifier.show(L('Bekleyen dosyalar gitti'), L('{0} dosya {1} cihazına ulaştı', [sent.length, p?.name ?? '']), always: true));
     }
     notifyListeners();
   }
@@ -2487,12 +2551,15 @@ class Kopru extends ChangeNotifier {
       return;
     }
     if (addr == null) {
-      // Aynı ağda değil: sunucu üzerinden (şifreli)
+      // Aynı ağda değil: küçük dosya sunucu üzerinden (şifreli) hemen; büyüğü ya da sunucu yoksa
+      // "bekleyenler"e: iki cihaz aynı Wi-Fi'ye gelince kendiliğinden gider.
       final link = _relays[p.id];
-      if (relayOn && link != null && link.connected) {
+      final viaRelay = relayOn && link != null && link.connected && t.size <= relaySendLimit;
+      if (viaRelay) {
         await _sendFileRelay(p, f, t, link);
+        if (t.state == 'failed' && !t.cancelRequested) _pause(p, f, t);
       } else {
-        t.state = 'failed';
+        _pause(p, f, t);
       }
       notifyListeners();
       return;
