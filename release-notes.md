@@ -1,5 +1,13 @@
 # Sürüm notları
 
+## 1.2.1
+- **Gelen dosyaya dokun, açılsın:** Bilgisayardan gelen fotoğraf, belge ya da APK'ya uygulamada dokununca doğrudan açılır; İndirilenler'e ya da galeriye gitmen gerekmez. APK'da kurulum ekranı gelir.
+- **Hızlı ayarlar kutucuğu:** Bildirim çubuğundaki "Panoyu gönder" kutucuğuyla kopyaladığın metin tek dokunuşla bilgisayara gider.
+- **Ana ekran widget'ı:** Kime bağlı olduğunu gösterir; "Panoyu gönder" ve "Dosya gönder" düğmeleri ana ekranında.
+- **Hepsine gönder:** Açıkken dosya, metin ve pano eşleşmiş bütün cihazlara birden gider; bağlı olmayana bağlanınca iletilir.
+- **Yeni Ayarlar:** Pusula Browser'daki gibi başlıklar, arama kutusu ve bölüm ekranları; telefonda da bilgisayarda da. Kutucuğu ve widget'ı Ayarlar → Kısayollar'dan tek dokunuşla ekleyebilirsin.
+- **Düzeltme:** Anahtarlık olmayan Linux masaüstlerinde açılışta kapanma.
+
 ## 1.2.0
 - **Kaldığı yerden sürdürme:** Wi-Fi kopunca büyük dosya baştan gitmez; aynı Wi-Fi'ye dönünce kaldığı yerden sürer.
 - **Bekleyen dosyalar:** Telefon uzaktayken gönderdiğin dosyalar sıraya girer, iki cihaz aynı Wi-Fi'ye gelince kendiliğinden gider. Küçükler sunucu üzerinden hemen gider.
