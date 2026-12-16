@@ -1,5 +1,9 @@
 # Sürüm notları
 
+## 1.2.2
+
+- **Pıtı bağlantısı:** Windows'ta Pıtı (OA Labs masaüstü yol arkadaşı) açıksa telefonun pili azalınca ve yakındaki biri dosya göndermek isteyince o da söyler. Dosya, metin ve bildirim içerikleri Pıtı'ya gitmez. Pıtı kapalıysa hiçbir şey değişmez.
+
 ## 1.2.1
 - **Gelen dosyaya dokun, açılsın:** Bilgisayardan gelen fotoğraf, belge ya da APK'ya uygulamada dokununca doğrudan açılır; İndirilenler'e ya da galeriye gitmen gerekmez. APK'da kurulum ekranı gelir.
 - **Hızlı ayarlar kutucuğu:** Bildirim çubuğundaki "Panoyu gönder" kutucuğuyla kopyaladığın metin tek dokunuşla bilgisayara gider.

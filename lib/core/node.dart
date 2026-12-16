@@ -19,6 +19,7 @@ import 'crypto.dart';
 import 'models.dart';
 import 'native.dart';
 import 'notifier.dart';
+import 'piti_link.dart';
 import 'pq.dart';
 import 'relay.dart';
 import 'guard.dart';
@@ -2146,6 +2147,8 @@ class Kopru extends ChangeNotifier {
     }
     if (_lastBatteryAlert[p.id] == kind) return;
     _lastBatteryAlert[p.id] = kind;
+    PitiLink.send('say',
+        text: kind == 'low' ? L('{0}: pil azaldı (%{1})', [p.name, b]) : L('{0}: pil doldu', [p.name]), source: 'Köprü');
     Notifier.show(
       kind == 'low' ? L('{0}: pil azaldı (%{1})', [p.name, b]) : L('{0}: pil doldu', [p.name]),
       kind == 'low' ? L('Telefonu şarja tak.') : L('Şarj aletinden çıkarabilirsin.'),
@@ -2225,6 +2228,7 @@ class Kopru extends ChangeNotifier {
     final answer = Completer<bool>();
     _offerAnswers[offer.id] = answer;
     _emit(KopruEvent('nearOffer', offer: offer));
+    PitiLink.send('say', text: L('{0} dosya göndermek istiyor', [offer.name]), source: 'Köprü');
     await Notifier.show(L('{0} dosya göndermek istiyor', [offer.name]),
         L('{0} öğe · {1}. Kabul etmek için Pusula Köprü\'yü aç.', [offer.files.length, formatSize(offer.total)]),
         always: true);
