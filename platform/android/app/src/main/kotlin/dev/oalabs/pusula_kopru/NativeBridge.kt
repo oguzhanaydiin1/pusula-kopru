@@ -71,6 +71,8 @@ object NativeBridge {
                 "multicast" -> { acquireMulticast(); result.success(true) }
                 "ring" -> { ring(call.argument<String>("from") ?: "Bilgisayar"); result.success(true) }
                 "stopRing" -> { stopRing(); result.success(true) }
+                "lostMode" -> { lostMode(call.argument<Boolean>("on") ?: false, call.argument<String>("msg") ?: ""); result.success(true) }
+                "unlockToDismiss" -> unlockToDismiss { ok -> main.post { result.success(ok) } }
                 "saveToDownloads" -> {
                     val path = call.argument<String>("path") ?: ""
                     val name = call.argument<String>("name") ?: File(path).name
@@ -518,6 +520,70 @@ object NativeBridge {
             (app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(RING_NOTIF, n)
         }
         main.postDelayed(stopRingTask, 30_000) // en fazla 30 saniye
+    }
+
+    const val LOST_NOTIF = 4723
+
+    /**
+     * Kaybolma modu: Köprü ekranı kilit ekranının üstünde açılır ve sahibinin mesajını gösterir;
+     * kapatmak için telefonun kilidini açmak gerekir (unlockToDismiss). Ayrıca kalıcı bir bildirim.
+     */
+    private fun lostMode(on: Boolean, msg: String) {
+        val a = activityRef?.get()
+        main.post {
+            try {
+                if (a != null && Build.VERSION.SDK_INT >= 27) {
+                    a.setShowWhenLocked(on)
+                    a.setTurnScreenOn(on)
+                }
+            } catch (_: Exception) {}
+        }
+        val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (!on) {
+            nm.cancel(LOST_NOTIF)
+            return
+        }
+        val open = PendingIntent.getActivity(
+            app, 3, Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        try {
+            app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        } catch (_: Exception) {}
+        if (!canNotify()) return
+        val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(app, KopruService.CH_RING) else @Suppress("DEPRECATION") Notification.Builder(app)
+        @Suppress("DEPRECATION")
+        val n = b.setSmallIcon(R.drawable.ic_stat_kopru)
+            .setContentTitle(t(app, "Bu telefon kayıp", "This phone is lost"))
+            .setContentText(msg)
+            .setStyle(Notification.BigTextStyle().bigText(msg))
+            .setOngoing(true)
+            .setContentIntent(open)
+            .setFullScreenIntent(open, true)
+            .setCategory(Notification.CATEGORY_ALARM)
+            .setPriority(Notification.PRIORITY_MAX)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .build()
+        nm.notify(LOST_NOTIF, n)
+    }
+
+    /** Kaybolma modunu kapatmadan önce: kilit ekranı güvenliyse telefonun kilidini açtır. */
+    private fun unlockToDismiss(done: (Boolean) -> Unit) {
+        val a = activityRef?.get()
+        val km = app.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
+        if (a == null || !km.isKeyguardLocked) {
+            done(!km.isKeyguardLocked)
+            return
+        }
+        if (Build.VERSION.SDK_INT < 26) {
+            done(false)
+            return
+        }
+        km.requestDismissKeyguard(a, object : android.app.KeyguardManager.KeyguardDismissCallback() {
+            override fun onDismissSucceeded() = done(true)
+            override fun onDismissCancelled() = done(false)
+            override fun onDismissError() = done(false)
+        })
     }
 
     /** [notifyDart]: ekrandaki "Telefonun burada" penceresi de kapansın (Durdur'a basılınca, süre dolunca). */

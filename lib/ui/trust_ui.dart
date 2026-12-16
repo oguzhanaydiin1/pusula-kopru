@@ -286,3 +286,145 @@ Future<void> showNewPairAlert(BuildContext context, KopruEvent e) async {
     ),
   );
 }
+
+/// Telefonda kaybolma modu ekranı: sahibinin mesajı. Kapatmak için telefonun kilidi açılmalı.
+class LostScreen extends StatelessWidget {
+  const LostScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Kopru.i;
+    return Scaffold(
+      backgroundColor: OA.bg,
+      body: SafeArea(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(24, 48, 24, 24),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Icon(Icons.shield_outlined, size: 48, color: OA.amber),
+            SizedBox(height: 20),
+            Text(L('Bu telefon kayıp'), style: oaDisplay(34)),
+            SizedBox(height: 16),
+            Text(k.lostMessage.isEmpty ? L('Bulduysanız lütfen sahibine ulaştırın.') : k.lostMessage,
+                style: oaBody(19, height: 1.45)),
+            Spacer(),
+            Text(L('Sahibi bu modu {0} üzerinden açtı.', [k.lostFrom.isEmpty ? L('bilgisayarı') : k.lostFrom]),
+                style: oaBody(13, color: OA.muted)),
+            SizedBox(height: 12),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(minimumSize: Size(0, 54)),
+              onPressed: () async {
+                final ok = await k.endLost();
+                if (!ok && context.mounted) showSnack(context, L('Kapatmak için telefonun kilidini aç'));
+              },
+              child: Text(L('Telefonun sahibiyim, kapat'), style: oaBody(16, weight: FontWeight.w600)),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// Bilgisayarda: telefon kayıp mı? Çaldır, konum, kaybolma modu, Köprü verilerini sil.
+Future<void> showLostDialog(BuildContext context, Peer p, {VoidCallback? onRing, VoidCallback? onLocate}) async {
+  final k = Kopru.i;
+  final msg = TextEditingController(text: L('Bu telefon kayıp. Bulursanız lütfen sahibine ulaştırın.'));
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) {
+      Widget action(IconData icon, String title, String sub, VoidCallback onTap, {bool danger = false}) => InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: onTap,
+            child: OACard(
+              padding: EdgeInsets.all(14),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                IconBox(icon, size: 40, color: danger ? OA.danger : OA.text2),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(title, style: oaBody(15, weight: FontWeight.w600, color: danger ? OA.danger : OA.text)),
+                    SizedBox(height: 2),
+                    Text(sub, style: oaBody(13, color: OA.muted, height: 1.4)),
+                  ]),
+                ),
+              ]),
+            ),
+          );
+      return AlertDialog(
+        backgroundColor: OA.surface,
+        title: Text(L('{0} kayıp mı?', [p.name]), style: oaDisplay(20)),
+        content: SizedBox(
+          width: 520,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (onRing != null) ...[
+              action(Icons.notifications_active_outlined, L('Telefonu çaldır'), L('Sessizdeyken de en yüksek sesle çalar'), () {
+                Navigator.pop(ctx);
+                onRing();
+              }),
+              SizedBox(height: 8),
+            ],
+            if (onLocate != null) ...[
+              action(Icons.place_outlined, L('Haritada göster'), L('Telefonun son konumu'), () {
+                Navigator.pop(ctx);
+                onLocate();
+              }),
+              SizedBox(height: 8),
+            ],
+            action(Icons.lock_outline, L('Kaybolma modunu aç'),
+                L('Kilit ekranında aşağıdaki mesaj görünür ve telefon çalar. Kapatmak için telefonun kilidini açmak gerekir.'), () async {
+              Navigator.pop(ctx);
+              await k.sendLost(p, true, msg.text.trim());
+              if (context.mounted) showSnack(context, L('Kaybolma modu gönderildi. Telefon kapalıysa açılınca uygulanır.'));
+            }),
+            SizedBox(height: 8),
+            TextField(
+              controller: msg,
+              maxLength: 300,
+              decoration: InputDecoration(labelText: L('Kilit ekranında görünecek mesaj')),
+            ),
+            SizedBox(height: 8),
+            action(Icons.delete_outline, L('Köprü verilerini sil'),
+                L('Telefondaki eşleşmeler, geçmiş ve bekleyen dosyalar silinir. Telefonun kendi fotoğraf ve dosyalarına dokunulmaz. Geri alınamaz.'),
+                () async {
+              final yes = await showDialog<bool>(
+                context: ctx,
+                builder: (c) => AlertDialog(
+                  backgroundColor: OA.surface,
+                  title: Text(L('Köprü verileri silinsin mi?'), style: oaDisplay(20)),
+                  content: Text(L('{0} bu bilgisayarla bağlantısını kaybeder ve yeniden eşleştirmek gerekir.', [p.name]),
+                      style: oaBody(14, color: OA.text2, height: 1.45)),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(c, false), child: Text(L('Vazgeç'))),
+                    FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: OA.danger),
+                      onPressed: () => Navigator.pop(c, true),
+                      child: Text(L('Sil'), style: oaBody(14, color: Colors.white, weight: FontWeight.w600)),
+                    ),
+                  ],
+                ),
+              );
+              if (yes != true) return;
+              if (ctx.mounted) Navigator.pop(ctx);
+              await k.sendWipe(p);
+              if (context.mounted) showSnack(context, L('Silme komutu gönderildi. Telefon kapalıysa açılınca uygulanır.'));
+            }, danger: true),
+          ]),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              await k.sendLost(p, false, '');
+              if (ctx.mounted) Navigator.pop(ctx);
+            },
+            child: Text(L('Kaybolma modunu kapat')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(L('Kapat'), style: oaBody(14, color: OA.amberInk, weight: FontWeight.w600)),
+          ),
+        ],
+      );
+    },
+  );
+  msg.dispose();
+}

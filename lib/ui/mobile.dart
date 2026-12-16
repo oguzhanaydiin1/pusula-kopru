@@ -82,6 +82,8 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
         if (e.offer != null) showOfferDialog(context, e.offer!);
       case 'newPair':
         showNewPairAlert(context, e);
+      case 'lost' || 'found':
+        setState(() {});
     }
   }
 
@@ -134,6 +136,7 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    if (k.lost) return const LostScreen();
     final pages = [const _HomeTab(), const _HistoryTab(), const _SettingsTab()];
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle(

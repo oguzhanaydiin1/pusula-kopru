@@ -427,7 +427,7 @@ class _DesktopHomeState extends State<DesktopHome> {
           ),
           SizedBox(height: 8),
           OutlinedButton.icon(
-            onPressed: () => showLocateDialog(context, p),
+            onPressed: () => showLostDialog(context, p, onRing: () => _ring(p), onLocate: () => showLocateDialog(context, p)),
             icon: Icon(Icons.location_searching, size: 18),
             label: Text(L('Telefonu bul')),
           ),

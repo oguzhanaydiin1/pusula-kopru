@@ -62,6 +62,19 @@ class Native {
   static Future<void> ring(String from) => _call('ring', {'from': from});
   static Future<void> stopRing() => _call('stopRing');
 
+  /// Kaybolma modu: kilit ekranının üstünde mesaj ve kalıcı bildirim
+  static Future<void> lostMode(bool on, String msg) => _call('lostMode', {'on': on, 'msg': msg});
+
+  /// Kaybolma modunu kapatmadan önce telefonun kilidini açtırır. Kilit yoksa ya da açıldıysa true.
+  static Future<bool> unlockToDismiss() async {
+    if (!Platform.isAndroid) return true;
+    try {
+      return await _ch.invokeMethod<bool>('unlockToDismiss') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Dosyayı İndirilenler/Pusula Köprü(/alt klasör)'e taşır; açmak için adresini döndürür.
   static Future<String?> saveToDownloads(String path, String name, String mime, {String sub = ''}) async {
     if (!Platform.isAndroid) return null;

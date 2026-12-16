@@ -38,6 +38,10 @@ PERMS = [
     'android.permission.BLUETOOTH_ADVERTISE',
     'android.permission.BLUETOOTH_CONNECT',
     'android.permission.NEARBY_WIFI_DEVICES',
+    # Kaybolma modu: kilit ekranının üstünde sahibinin mesajı
+    'android.permission.USE_FULL_SCREEN_INTENT',
+    # Telefonun bütün dosyaları (bilgisayardan gezme): kullanıcı Ayarlar'dan ayrıca açar
+    'android.permission.MANAGE_EXTERNAL_STORAGE',
 ]
 
 # Arka plan hizmeti, açılışta başlatma ve (0.3) bildirim aynası

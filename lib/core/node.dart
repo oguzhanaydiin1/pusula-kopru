@@ -40,6 +40,9 @@ const kDiscoveryPort = 47822;
 const kChunk = 256 * 1024;
 const _kMagic = 'pusula-kopru';
 
+/// Karşı taraf çevrim dışıyken sunucuda bekleyebilen (3 güne kadar) ileti türleri.
+const kKeepable = {'text', 'unpair', 'lost', 'wipe'};
+
 class PairSession {
   PairSession(this.keyPair, this.pub, this.token, this.code, this.expires);
   final dynamic keyPair; // SimpleKeyPair
@@ -187,6 +190,9 @@ class Kopru extends ChangeNotifier {
     started = true;
     _prefs = await SharedPreferences.getInstance();
     _loadNonces();
+    if (Platform.isAndroid && (_prefs.getBool('lost') ?? false)) {
+      unawaited(Native.lostMode(true, _prefs.getString('lostMsg') ?? ''));
+    }
     try {
       final raw = _prefs.getString('pairLog');
       if (raw != null) {
@@ -347,7 +353,7 @@ class Kopru extends ChangeNotifier {
         return;
       }
       final m = o.m;
-      if (!_fresh(m, queued: const {'text', 'unpair'}.contains(m['t']))) return;
+      if (!_fresh(m, queued: kKeepable.contains(m['t']))) return;
       if (m['resync'] == true) {
         p.dropSessions();
         return;
@@ -811,6 +817,16 @@ class Kopru extends ChangeNotifier {
         _logPair(PairEvent(kind: 'remote', name: name, how: m['h']?.toString() ?? '', at: DateTime.now(), via: peer.name, peerId: nid));
         _emit(KopruEvent('newPair', peer: peer, text: name));
         await Notifier.show(L('Yeni cihaz eşleşti'), L('{0}, {1} ile eşleşti. Bu sen değilsen kaldır.', [peer.name, name]), always: true);
+        return null;
+      case 'lost':
+        // Kaybolma modu (bilgisayardan): kilit ekranında mesaj; kapatmak için telefonun kilidi açılmalı
+        if (!isPhone) return null;
+        await setLost(m['on'] == true, _short(m['msg']?.toString() ?? '', 300), from: peer.name);
+        return null;
+      case 'wipe':
+        // Köprü verilerini sil (bilgisayardan): eşleşmeler, geçmiş, bekleyenler. Telefonun kendi dosyalarına dokunmaz.
+        if (!isPhone) return null;
+        await wipeAll();
         return null;
       case 'dropPeer':
         // Eşleşmiş bir cihaz "bu yeni eşleşme ben değilim" dedi: son 24 saatte eşleşen o cihazı kaldır
@@ -1460,7 +1476,7 @@ class Kopru extends ChangeNotifier {
 
   /// Eşleşmiş cihaza ileti: kuantuma dayanıklı oturum anahtarıyla (gerekirse önce el sıkışır).
   Future<Map<String, dynamic>?> _send(Peer p, Map<String, dynamic> m, {Duration replyTimeout = const Duration(seconds: 15)}) async {
-    final keepable = const {'text', 'unpair'}.contains(m['t']);
+    final keepable = kKeepable.contains(m['t']);
     for (var attempt = 0; attempt < 2; attempt++) {
       final key = await _wireKey(p, queued: keepable);
       if (key == null) return null;
@@ -1532,7 +1548,7 @@ class Kopru extends ChangeNotifier {
     // Aynı ağda değil: sunucu üzerinden (şifreli). Metin gibi kalıcı şeyler karşı taraf çevrim dışıysa
     // sunucuda bekler; çaldırma, kumanda gibi anlık işler beklemez.
     if (relayReady) {
-      final keepable = const {'text', 'unpair'}.contains(m['t']);
+      final keepable = kKeepable.contains(m['t']);
       if (!p.relayOnline && !keepable) return null;
       if (rid != null) {
         final c = Completer<Map<String, dynamic>?>();
@@ -2360,6 +2376,70 @@ class Kopru extends ChangeNotifier {
       'Katmanlar: ${layers.join(', ')}',
       'Doğrulandı: ${p.verifiedAt != null ? 'evet' : 'hayır'}',
     ].join('\n');
+  }
+
+  // ---------------------------------------------------------------- kaybolma modu
+
+  bool get lost => _prefs.getBool('lost') ?? false;
+  String get lostMessage => _prefs.getString('lostMsg') ?? '';
+  String get lostFrom => _prefs.getString('lostFrom') ?? '';
+
+  Future<void> setLost(bool on, String msg, {String from = ''}) async {
+    await _prefs.setBool('lost', on);
+    await _prefs.setString('lostMsg', msg);
+    await _prefs.setString('lostFrom', from);
+    await Native.lostMode(on, msg);
+    if (on) await Native.ring(from.isEmpty ? L('Bilgisayar') : from);
+    _emit(KopruEvent(on ? 'lost' : 'found'));
+    notifyListeners();
+  }
+
+  /// Telefonda "Buldum": kilit açılırsa kaybolma modu kapanır.
+  Future<bool> endLost() async {
+    if (!await Native.unlockToDismiss()) return false;
+    await setLost(false, '');
+    return true;
+  }
+
+  /// Bilgisayardan: telefonda kaybolma modunu aç/kapat. Telefon kapalıysa sunucuda bekler.
+  Future<void> sendLost(Peer p, bool on, String msg) async {
+    await _send(p, {'t': 'lost', 'on': on, 'msg': msg});
+  }
+
+  /// Bilgisayardan: telefondaki Köprü verilerini sil. Telefon kapalıysa sunucuda bekler.
+  Future<void> sendWipe(Peer p) async {
+    await _send(p, {'t': 'wipe'});
+  }
+
+  /// Bu cihazdaki bütün Köprü verilerini siler (eşleşmeler, anahtarlar, geçmiş, bekleyenler, önbellek).
+  Future<void> wipeAll() async {
+    for (final p in peers.toList()) {
+      p.dropSessions();
+      await _dropRelay(p.id);
+    }
+    peers.clear();
+    _storeKeys.clear();
+    history.clear();
+    pairLog.clear();
+    _paused.clear();
+    active.clear();
+    phoneNotifs.clear();
+    try {
+      await _secure.delete(key: 'peers');
+    } catch (_) {}
+    for (final key in ['history', 'pairLog', 'paused', 'nonces', 'selected', 'backupReceived']) {
+      await _prefs.remove(key);
+    }
+    try {
+      final tmp = await getTemporaryDirectory();
+      for (final sub in ['gelen', 'gonderilecek']) {
+        final d = Directory('${tmp.path}/$sub');
+        if (d.existsSync()) d.deleteSync(recursive: true);
+      }
+    } catch (_) {}
+    Native.setBackground(false);
+    _emit(KopruEvent('error', text: L('Köprü verileri silindi.')));
+    notifyListeners();
   }
 
   // ---------------------------------------------------------------- kaldığı yerden sürdürme
