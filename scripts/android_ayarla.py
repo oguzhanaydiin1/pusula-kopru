@@ -66,6 +66,32 @@ COMPONENTS = '''
             android:name=".KopruService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice"/>
+        <receiver
+            android:name=".KopruWidget"
+            android:label="Pusula Köprü"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/kopru_widget_info"/>
+        </receiver>
+        <service
+            android:name=".PanoTile"
+            android:label="Panoyu gönder"
+            android:icon="@drawable/ic_stat_kopru"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE"/>
+            </intent-filter>
+        </service>
+        <activity
+            android:name=".PanoActivity"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:noHistory="true"
+            android:exported="false"/>
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.dosyalar"

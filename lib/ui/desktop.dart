@@ -89,7 +89,7 @@ class _DesktopHomeState extends State<DesktopHome> {
     if (p == null) return;
     final r = await FilePicker.platform.pickFiles(allowMultiple: true);
     final paths = r?.files.map((f) => f.path).whereType<String>().toList() ?? <String>[];
-    if (paths.isNotEmpty) k.sendFiles(p, paths);
+    if (paths.isNotEmpty) k.allMode ? k.sendFilesAll(paths) : k.sendFiles(p, paths);
   }
 
   void _dropped(List<String> paths) {
@@ -98,14 +98,14 @@ class _DesktopHomeState extends State<DesktopHome> {
       showSnack(context, L('Önce bir telefon eşleştir'));
       return;
     }
-    if (paths.isNotEmpty) k.sendFiles(p, paths);
+    if (paths.isNotEmpty) k.allMode ? k.sendFilesAll(paths) : k.sendFiles(p, paths);
   }
 
   Future<void> _pickFolder() async {
     final p = k.selected;
     if (p == null) return;
     final dir = await FilePicker.platform.getDirectoryPath(dialogTitle: L('Gönderilecek klasör'));
-    if (dir != null) k.sendFiles(p, [dir]);
+    if (dir != null) k.allMode ? k.sendFilesAll([dir]) : k.sendFiles(p, [dir]);
   }
 
   Future<void> _sendText() async {
@@ -113,6 +113,11 @@ class _DesktopHomeState extends State<DesktopHome> {
     if (p == null) return;
     final text = await showDialog<String>(context: context, builder: (_) => const _SendTextDialog());
     if (text == null || text.trim().isEmpty) return;
+    if (k.allMode) {
+      final ok = await k.sendTextAll(text);
+      if (mounted) showSnack(context, ok ? L('Bütün cihazlara gönderildi') : L('Hiçbir cihaz bağlı değil'));
+      return;
+    }
     final ok = await k.sendText(p, text);
     if (mounted) {
       showSnack(context, ok ? (p.online ? L('Gönderildi') : L('Gönderildi; {0} bağlanınca iletilecek', [p.name])) : L('{0} bağlı değil', [p.name]));
@@ -351,6 +356,24 @@ class _DesktopHomeState extends State<DesktopHome> {
         p.id == sel?.id ? _selectedCard(p) : _peerRow(p),
         SizedBox(height: 12),
       ],
+      if (k.peers.length > 1) ...[
+        OACard(
+          padding: EdgeInsets.fromLTRB(20, 8, 12, 8),
+          onTap: () => k.setSendToAll(!k.sendToAll),
+          child: Row(children: [
+            Icon(Icons.devices_outlined, size: 20, color: k.sendToAll ? OA.amber : OA.muted),
+            SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(L('Hepsine gönder'), style: oaBody(15, weight: FontWeight.w600)),
+                Text(L('Gönderdiğin her şey {0} cihaza birden gider', [k.peers.length]), style: oaBody(13, color: OA.muted)),
+              ]),
+            ),
+            Switch(value: k.sendToAll, onChanged: k.setSendToAll),
+          ]),
+        ),
+        SizedBox(height: 12),
+      ],
       OutlinedButton.icon(
         style: OutlinedButton.styleFrom(minimumSize: Size(0, 54), foregroundColor: OA.text2),
         onPressed: _pair,
@@ -504,7 +527,7 @@ class _DesktopHomeState extends State<DesktopHome> {
           child: Column(children: [
             IconBox(Icons.upload_outlined, size: 64, radius: 20),
             SizedBox(height: 16),
-            Text(sel.isPhone ? L('Telefona göndermek için buraya bırak') : L('{0} cihazına göndermek için buraya bırak', [sel.name]),
+            Text(k.allMode ? L('Bütün cihazlara göndermek için buraya bırak') : sel.isPhone ? L('Telefona göndermek için buraya bırak') : L('{0} cihazına göndermek için buraya bırak', [sel.name]),
                 textAlign: TextAlign.center, style: oaDisplay(30)),
             SizedBox(height: 10),
             Text(

@@ -68,6 +68,39 @@ class NearbyDevice {
 }
 
 class Kopru extends ChangeNotifier {
+  String? _widgetSig;
+
+  @override
+  void notifyListeners() {
+    super.notifyListeners();
+    if (Platform.isAndroid) _pushWidget();
+  }
+
+  /// Ana ekran widget'ı: yalnız gösterilen şey değişince yazılır.
+  void _pushWidget() {
+    final p = selected;
+    final String title, sub;
+    final bool on;
+    if (peers.isEmpty) {
+      title = 'Pusula Köprü';
+      sub = L('Henüz eşleşmiş cihaz yok');
+      on = false;
+    } else if (allMode) {
+      final n = peers.where((x) => x.online).length;
+      title = L('Bütün cihazlar');
+      sub = L('{0}/{1} cihaz bağlı', ['$n', '${peers.length}']);
+      on = n > 0;
+    } else {
+      title = p!.name;
+      on = p.online;
+      sub = on ? L('Bağlı') : L('Bağlı değil; gönderilenler bağlanınca iletilir');
+    }
+    final sig = '$title|$sub|$on';
+    if (sig == _widgetSig) return;
+    _widgetSig = sig;
+    Native.widgetState(title, sub, on);
+  }
+
   Kopru._();
   static final Kopru i = Kopru._();
 
@@ -124,6 +157,7 @@ class Kopru extends ChangeNotifier {
   bool background = true; // Android: arka planda çalış
   bool autostart = true; // Windows: Windows açılınca başla
   bool mirror = false; // Android: bildirimleri bilgisayara ilet
+  bool sendToAll = false; // "Hepsine gönder": gönderilen her şey eşli bütün cihazlara gider
   bool relayOn = true; // farklı ağdayken sunucu üzerinden bağlan
   final _relays = <String, RelayLink>{};
   final _pendingReplies = <String, Completer<Map<String, dynamic>?>>{};
@@ -241,6 +275,7 @@ class Kopru extends ChangeNotifier {
     background = _prefs.getBool('background') ?? true;
     autostart = _prefs.getBool('autostart') ?? true;
     mirror = _prefs.getBool('mirror') ?? false;
+    sendToAll = _prefs.getBool('sendAll') ?? false;
     relayOn = _prefs.getBool('relay') ?? true;
     backupOn = _prefs.getBool('backupOn') ?? false;
     backupPeerId = _prefs.getString('backupPeer');
@@ -447,6 +482,42 @@ class Kopru extends ChangeNotifier {
     await _prefs.setBool('autostart', v);
     await _applyAutostart(v);
     notifyListeners();
+  }
+
+  Future<void> setSendToAll(bool v) async {
+    sendToAll = v;
+    await _prefs.setBool('sendAll', v);
+    notifyListeners();
+  }
+
+  /// "Hepsine gönder" açık ve birden çok eşli cihaz var mı.
+  bool get allMode => sendToAll && peers.length > 1;
+
+  /// "Hepsine gönder" hedefleri: eşli bütün cihazlar.
+  List<Peer> get allTargets => peers.toList();
+
+  /// Bir metni bütün eşli cihazlara gönderir; en az biri aldıysa true.
+  /// Çevrimdışı olanlara bekleyen kuyruk üzerinden sonra iletilir.
+  Future<bool> sendTextAll(String text, {bool open = false}) async {
+    final r = await Future.wait([for (final p in allTargets) sendText(p, text, open: open)]);
+    return r.any((x) => x);
+  }
+
+  /// Dosyaları bütün eşli cihazlara gönderir; hepsi tek paket numarası altında izlenir.
+  String sendFilesAll(List<String> paths) {
+    final batch = b64u(randomBytes(6));
+    for (final p in allTargets) {
+      sendFiles(p, paths, batch: batch);
+    }
+    return batch;
+  }
+
+  /// Panoyu bütün eşli cihazlara gönderir. null: pano boş.
+  Future<bool?> sendClipboardAll() async {
+    final d = await Clipboard.getData(Clipboard.kTextPlain);
+    if ((d?.text?.trim() ?? '').isEmpty) return null;
+    final r = await Future.wait([for (final p in allTargets) sendClipboard(p)]);
+    return r.any((x) => x == true);
   }
 
   Future<void> setMirror(bool v) async {
@@ -1888,8 +1959,8 @@ class Kopru extends ChangeNotifier {
 
   /// Dosyaları sırayla gönderir. Toplu gönderimin kimliğini döndürür (gönderim ekranı için).
   /// Klasörler içindeki dosyalarla birlikte gönderilir; karşıda aynı klasör yapısı kurulur.
-  String sendFiles(Peer p, List<String> paths, {bool deleteAfter = false, bool print = false}) {
-    final batch = b64u(randomBytes(6));
+  String sendFiles(Peer p, List<String> paths, {bool deleteAfter = false, bool print = false, String? batch}) {
+    final b = batch ?? b64u(randomBytes(6));
     final items = <(ActiveTransfer, File)>[];
     void add(File f, String dir) {
       final t = ActiveTransfer(
@@ -1898,7 +1969,7 @@ class Kopru extends ChangeNotifier {
         size: f.lengthSync(),
         incoming: false,
         peerId: p.id,
-        batch: batch,
+        batch: b,
         dir: dir,
         print: print,
       );
@@ -1951,7 +2022,7 @@ class Kopru extends ChangeNotifier {
       }
       _cleanupLater();
     }();
-    return batch;
+    return b;
   }
 
   // ---------------------------------------------------------------- otomatik eylemler

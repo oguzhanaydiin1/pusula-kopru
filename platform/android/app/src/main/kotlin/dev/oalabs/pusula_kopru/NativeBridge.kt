@@ -50,7 +50,7 @@ object NativeBridge {
     private val main = Handler(Looper.getMainLooper())
     private val stopRingTask = Runnable { stopRing() }
     private var notifSeq = 100
-    private const val PREFS = "kopru_native"
+    const val PREFS = "kopru_native"
     const val RING_NOTIF = 4722
 
     fun attach(context: Context, engine: FlutterEngine) {
@@ -213,6 +213,11 @@ object NativeBridge {
                         app.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     } catch (_: Exception) {
                     }
+                    result.success(true)
+                }
+                "widgetState" -> {
+                    KopruWidget.setState(app, call.argument<String>("title") ?: "Pusula Köprü",
+                        call.argument<String>("sub") ?: "", call.argument<Boolean>("on") == true)
                     result.success(true)
                 }
                 "setMirror" -> {

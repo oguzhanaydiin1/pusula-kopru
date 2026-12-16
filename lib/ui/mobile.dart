@@ -117,16 +117,32 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
       showSnack(context, L('Önce bir bilgisayarla eşleş'));
       return;
     }
+    if (s['action'] == 'pickFile') {
+      // Ana ekran widget'ından "Dosya gönder"
+      final r = await FilePicker.platform.pickFiles(allowMultiple: true);
+      final paths = r?.files.map((f) => f.path).whereType<String>().toList() ?? <String>[];
+      if (paths.isEmpty || !mounted) return;
+      final batch = k.allMode ? k.sendFilesAll(paths) : k.sendFiles(p, paths);
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => SendingScreen(batch: batch)));
+      return;
+    }
     final files = (s['files'] as List?)?.map((e) => e.toString()).toList() ?? <String>[];
     if (files.isNotEmpty) {
-      final batch = k.sendFiles(p, files);
+      final batch = k.allMode ? k.sendFilesAll(files) : k.sendFiles(p, files);
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => SendingScreen(batch: batch, title: L('Paylaş menüsünden'))));
       return;
     }
     final text = s['text']?.toString() ?? '';
     if (text.isEmpty) return;
     final open = s['open'] == true;
-    final ok = await k.sendText(p, text, open: open);
+    final tile = s['tile'] == true; // hızlı ayarlar kutucuğundan: ekran kapalı olabilir
+    final ok = k.allMode && !open ? await k.sendTextAll(text) : await k.sendText(p, text, open: open);
+    if (tile) {
+      await Notifier.show(ok ? L('Pano gönderildi') : L('Gönderilemedi'),
+          ok ? (k.allMode ? L('Bütün cihazlara') : p.name) : L('{0} bağlı değil. Aynı Wi-Fi\'de ve Pusula Köprü açık mı?', [p.name]),
+          always: !ok);
+      return;
+    }
     if (open && !ok) {
       // Pusula'dan gönderildi, Köprü ekranı kapalı: sonucu bildirimle söyle
       await Notifier.show(L('Gönderilemedi'), L('{0} bağlı değil. Aynı Wi-Fi\'de ve Pusula Köprü açık mı?', [p.name]), always: true);
@@ -188,17 +204,19 @@ class _HomeTab extends StatelessWidget {
     final r = await FilePicker.platform.pickFiles(allowMultiple: true, type: type);
     final paths = r?.files.map((f) => f.path).whereType<String>().toList() ?? <String>[];
     if (paths.isEmpty || !context.mounted) return;
-    final batch = Kopru.i.sendFiles(p, paths);
+    final k = Kopru.i;
+    final batch = k.allMode ? k.sendFilesAll(paths) : k.sendFiles(p, paths);
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => SendingScreen(batch: batch)));
   }
 
   Future<void> _sendClip(BuildContext context, Peer p) async {
-    final r = await Kopru.i.sendClipboard(p);
+    final k = Kopru.i;
+    final r = k.allMode ? await k.sendClipboardAll() : await k.sendClipboard(p);
     if (!context.mounted) return;
     showSnack(context, switch (r) {
       null => L('Pano boş'),
-      true => L('Pano gönderildi; bilgisayarda yapıştırabilirsin'),
-      false => L('{0} bağlı değil', [p.name]),
+      true => k.allMode ? L('Pano bütün cihazlara gönderildi') : L('Pano gönderildi; bilgisayarda yapıştırabilirsin'),
+      false => k.allMode ? L('Hiçbir cihaz bağlı değil') : L('{0} bağlı değil', [p.name]),
     });
   }
 
@@ -246,14 +264,28 @@ class _HomeTab extends StatelessWidget {
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text(L('Hangi cihaz?'), style: oaDisplay(22)),
             SizedBox(height: 12),
+            if (k.peers.length > 1)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: IconBox(Icons.devices_outlined, color: k.allMode ? OA.amber : OA.muted),
+                title: Text(L('Hepsine gönder'), style: oaBody(15, weight: FontWeight.w600)),
+                subtitle: Text(L('{0} cihazın hepsine birden', [k.peers.length]), style: oaBody(13, color: OA.muted)),
+                trailing: k.allMode ? Icon(Icons.check, color: OA.amber) : null,
+                onTap: () {
+                  k.setSendToAll(true);
+                  Navigator.pop(ctx);
+                },
+              ),
             for (final p in k.peers)
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: IconBox(peerIcon(p), color: p.id == k.selected?.id ? OA.amber : OA.muted),
+                leading: IconBox(peerIcon(p), color: !k.allMode && p.id == k.selected?.id ? OA.amber : OA.muted),
                 title: Text(p.name, style: oaBody(15, weight: FontWeight.w600)),
                 subtitle: Text(peerStatus(p), style: oaBody(13, color: peerStatusColor(p))),
+                trailing: !k.allMode && p.id == k.selected?.id ? Icon(Icons.check, color: OA.amber) : null,
                 onTap: () {
                   k.selectedPeer = p;
+                  if (k.sendToAll) k.setSendToAll(false);
                   Navigator.pop(ctx);
                 },
               ),
@@ -355,7 +387,21 @@ class _HomeTab extends StatelessWidget {
       OACard(
         padding: EdgeInsets.all(16),
         onTap: () => _choosePeer(context),
-        child: Row(children: [
+        child: k.allMode
+            ? Row(children: [
+                IconBox(Icons.devices_outlined, color: OA.amber),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(L('Hepsine gönder'), style: oaDisplay(17)),
+                    SizedBox(height: 2),
+                    Text(L('{0}/{1} cihaz bağlı', ['${k.peers.where((x) => x.online).length}', '${k.peers.length}']),
+                        style: oaBody(13, color: OA.muted, weight: FontWeight.w600)),
+                  ]),
+                ),
+                Icon(Icons.expand_more, color: OA.muted),
+              ])
+            : Row(children: [
           IconBox(peerIcon(p)),
           SizedBox(width: 12),
           Expanded(
@@ -1157,6 +1203,8 @@ class SendingScreen extends StatelessWidget {
           builder: (context, _) {
             final items = k.active.where((t) => t.batch == batch).toList();
             final peer = items.isEmpty ? k.selected : k.peerById(items.first.peerId);
+            final multi = items.map((t) => t.peerId).toSet().length > 1;
+            final who = multi ? L('bütün') : (peer?.name ?? L('Bilgisayar'));
             final total = items.fold<int>(0, (a, t) => a + t.size);
             final done = items.fold<int>(0, (a, t) => a + (t.state == 'done' ? t.size : t.done));
             final finished = items.isNotEmpty && items.every((t) => t.finished);
@@ -1171,10 +1219,10 @@ class SendingScreen extends StatelessWidget {
                     ? L('{0} dosya gönderilemedi', [failed])
                     : cancelled
                         ? L('Gönderim iptal edildi')
-                        : L('{0} cihazına gönderildi', [peer?.name ?? L('Bilgisayar')]))
+                        : L('{0} cihazına gönderildi', [who]))
                 : paused
                     ? L('Bağlantı koptu; aynı Wi-Fi\'ye dönünce kaldığı yerden sürecek')
-                    : L('{0} cihazına gönderiliyor', [peer?.name ?? L('Bilgisayar')]);
+                    : L('{0} cihazına gönderiliyor', [who]);
             return ListView(
               padding: EdgeInsets.fromLTRB(16, 28, 16, 24),
               children: [

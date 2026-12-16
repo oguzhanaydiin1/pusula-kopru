@@ -182,4 +182,8 @@ class Native {
   static Future<bool> replyNotification(String key, String text) async =>
       await _call<bool>('replyNotification', {'key': key, 'text': text}) ?? false;
   static Future<void> setMirror(bool on) => _call('setMirror', {'on': on});
+
+  /// Ana ekran widget'ının gösterdiği durum.
+  static Future<void> widgetState(String title, String sub, bool on) =>
+      _call('widgetState', {'title': title, 'sub': sub, 'on': on});
 }

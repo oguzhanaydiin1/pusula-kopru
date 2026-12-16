@@ -54,6 +54,11 @@ class MainActivity : FlutterActivity() {
             NativeBridge.openUri(it, intent.getStringExtra("kopru_mime"))
             intent.removeExtra("kopru_open_uri")
         }
+        // Ana ekran widget'ı: "Dosya gönder"
+        intent.getStringExtra("kopru_action")?.let {
+            NativeBridge.deliverShare(mapOf("action" to it))
+            intent.removeExtra("kopru_action")
+        }
         intent.getStringExtra("kopru_open_url")?.let {
             NativeBridge.openInPusula(it)
             intent.removeExtra("kopru_open_url")
