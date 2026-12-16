@@ -183,6 +183,12 @@ class Native {
       await _call<bool>('replyNotification', {'key': key, 'text': text}) ?? false;
   static Future<void> setMirror(bool on) => _call('setMirror', {'on': on});
 
+  /// Hızlı ayarlar kutucuğunu ekleme penceresi (Android 13+). 'ok' | 'iptal' | 'eski'
+  static Future<String> addTile() async => (await _call<String>('addTile')) ?? 'eski';
+
+  /// Widget'ı ana ekrana ekleme penceresi (başlatıcı destekliyorsa).
+  static Future<bool> pinWidget() async => (await _call<bool>('pinWidget')) ?? false;
+
   /// Ana ekran widget'ının gösterdiği durum.
   static Future<void> widgetState(String title, String sub, bool on) =>
       _call('widgetState', {'title': title, 'sub': sub, 'on': on});

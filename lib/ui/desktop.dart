@@ -16,8 +16,8 @@ import '../core/notifier.dart';
 import '../theme.dart';
 import '../updater.dart';
 import 'extras.dart';
-import 'about.dart';
 import 'nearby_ui.dart';
+import 'settings_ui.dart';
 import 'widgets.dart';
 
 /// Bilgisayar ana penceresi (taslaktaki "Bilgisayar — ana pencere").
@@ -306,7 +306,7 @@ class _DesktopHomeState extends State<DesktopHome> {
         _RoundIconButton(
           icon: Icons.settings_outlined,
           tooltip: L('Ayarlar'),
-          onPressed: () => showDialog(context: context, builder: (_) => SettingsDialog()),
+          onPressed: () => openSettings(context),
         ),
       ]),
     );
@@ -989,153 +989,6 @@ class HistoryDialog extends StatelessWidget {
   }
 }
 
-class SettingsDialog extends StatefulWidget {
-  SettingsDialog({super.key});
-
-  @override
-  State<SettingsDialog> createState() => _SettingsDialogState();
-}
-
-class _SettingsDialogState extends State<SettingsDialog> {
-  final k = Kopru.i;
-  late final _name = TextEditingController(text: k.myName);
-  String? _folder;
-  String? _updateText;
-
-  @override
-  void initState() {
-    super.initState();
-    k.downloadsFolder().then((f) {
-      if (mounted) setState(() => _folder = f);
-    });
-  }
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(L('Ayarlar'), style: oaDisplay(24)),
-      content: SizedBox(
-        width: 460,
-        child: ListenableBuilder(
-          listenable: k,
-          builder: (_, __) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            const LanguagePicker(),
-            SizedBox(height: 12),
-            const ThemePicker(),
-            const SizedBox(height: 12),
-            Text(L('Bu bilgisayarın adı'), style: oaBody(13, color: OA.muted, weight: FontWeight.w600)),
-            SizedBox(height: 8),
-            TextField(
-              controller: _name,
-              style: oaBody(15),
-              onSubmitted: k.setMyName,
-              decoration: InputDecoration(hintText: L('Örn. Ev bilgisayarı')),
-            ),
-            SizedBox(height: 20),
-            Row(children: [
-              Expanded(child: Text(L('Panoyu telefonla paylaş'), style: oaBody(15, weight: FontWeight.w600))),
-              Switch(value: k.clipShare, onChanged: k.setClipShare),
-            ]),
-            Row(children: [
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(L('Farklı ağdayken de bağlan'), style: oaBody(15, weight: FontWeight.w600)),
-                  Text(L('Telefon başka bir ağdayken (mobil veri, iş yeri) OA sunucusu üzerinden, uçtan uca şifreli.'),
-                      style: oaBody(13, color: OA.muted)),
-                ]),
-              ),
-              Switch(value: k.relayOn, onChanged: k.setRelay),
-            ]),
-            if (Platform.isWindows) ...[
-              SizedBox(height: 16),
-              _SettingSwitch(
-                title: L('Telefon uzaklaşınca bilgisayarı kilitle'),
-                text: L('Telefon 2 dakika boyunca aynı Wi-Fi\'de görünmezse bilgisayar kilitlenir.'),
-                value: k.autoLock,
-                onChanged: k.setAutoLock,
-              ),
-            ],
-            SizedBox(height: 16),
-            _SettingSwitch(
-              title: L('Telefonun pili azalınca ya da dolunca haber ver'),
-              text: L('%15\'in altına inince ve şarj dolunca bildirim.'),
-              value: k.batteryAlerts,
-              onChanged: k.setBatteryAlerts,
-            ),
-            SizedBox(height: 16),
-            Row(children: [
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(Platform.isWindows ? L('Windows açılınca başlat') : L('Oturum açılınca başlat'), style: oaBody(15, weight: FontWeight.w600)),
-                  Text(Platform.isMacOS ? L('Pencereyi kapatınca menü çubuğuna iner, gelenleri almaya devam eder.') : L('Pencereyi kapatınca saat yanındaki simgeye iner, gelenleri almaya devam eder.'),
-                      style: oaBody(13, color: OA.muted)),
-                ]),
-              ),
-              Switch(value: k.autostart, onChanged: k.setAutostart),
-            ]),
-            if (Platform.isWindows) ...[
-              SizedBox(height: 16),
-              Text(L('Gezgin\'de bir dosyaya sağ tıkla → "Pusula Köprü ile telefona gönder" (Windows 11\'de önce "Diğer seçenekleri göster").'),
-                  style: oaBody(13, color: OA.muted, height: 1.4)),
-            ],
-            SizedBox(height: 16),
-            Text(L('Gelen dosyalar'), style: oaBody(13, color: OA.muted, weight: FontWeight.w600)),
-            SizedBox(height: 6),
-            Row(children: [
-              Expanded(child: Text(_folder ?? '', style: oaBody(14, color: OA.text2))),
-              TextButton(
-                onPressed: _folder == null ? null : () => openFolder(_folder!),
-                child: Text(L('Klasörü aç')),
-              ),
-            ]),
-            SizedBox(height: 8),
-            Row(children: [
-              Expanded(child: Text(L('Eşleşme geçmişi'), style: oaBody(14, color: OA.text2))),
-              TextButton(onPressed: () => showPairHistory(context), child: Text(L('Göster'))),
-            ]),
-            SizedBox(height: 16),
-            Row(children: [
-              Expanded(child: Text(L('Sürüm {0}', [appVersion == '0.0.0' ? L('geliştirme') : appVersion]), style: oaBody(14, color: OA.muted))),
-              TextButton(
-                onPressed: () async {
-                  setState(() => _updateText = L('Denetleniyor…'));
-                  final u = await Updater.check();
-                  if (!mounted) return;
-                  if (u == null) {
-                    setState(() => _updateText = L('Güncel'));
-                  } else {
-                    showSnack(context, L('Yeni sürüm {0} hazır: üst çubuktaki "Güncelle"ye bas', [u.version]));
-                    Navigator.pop(context); // üst çubukta "Güncelle" düğmesi belirdi
-                  }
-                },
-                child: Text(_updateText ?? L('Güncellemeleri denetle')),
-              ),
-            ]),
-            SizedBox(height: 16),
-            const AboutCard(),
-          ]),
-        ),
-      ),
-      actions: [
-        FilledButton(
-          onPressed: () async {
-            if (_name.text.trim() != k.myName) await k.setMyName(_name.text);
-            if (context.mounted) Navigator.pop(context);
-          },
-          child: Text(L('Tamam')),
-        ),
-      ],
-    );
-  }
-}
-
-
 /// Telefondan gelen bir bildirim; yanıt verilebiliyorsa yanıt kutusu.
 class NotifTile extends StatefulWidget {
   NotifTile(this.n, {super.key});
@@ -1223,21 +1076,3 @@ class _NotifTileState extends State<NotifTile> {
 }
 
 
-class _SettingSwitch extends StatelessWidget {
-  const _SettingSwitch({required this.title, required this.text, required this.value, required this.onChanged});
-  final String title;
-  final String text;
-  final bool value;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) => Row(children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, style: oaBody(15, weight: FontWeight.w600)),
-            Text(text, style: oaBody(13, color: OA.muted)),
-          ]),
-        ),
-        Switch(value: value, onChanged: onChanged),
-      ]);
-}

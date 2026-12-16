@@ -215,6 +215,30 @@ object NativeBridge {
                     }
                     result.success(true)
                 }
+                "addTile" -> {
+                    // Android 13+: "Kutucuğu ekle" sistem penceresi; daha eskide elle eklenir
+                    if (android.os.Build.VERSION.SDK_INT >= 33) {
+                        try {
+                            val sbm = app.getSystemService(android.app.StatusBarManager::class.java)
+                            sbm.requestAddTileService(
+                                android.content.ComponentName(app, PanoTile::class.java),
+                                t(app, "Panoyu gönder", "Send clipboard"),
+                                android.graphics.drawable.Icon.createWithResource(app, R.drawable.ic_stat_kopru),
+                                { it.run() },
+                            ) { code -> main.post { result.success(if (code == 1 || code == 2) "ok" else "iptal") } }
+                        } catch (_: Exception) {
+                            result.success("eski")
+                        }
+                    } else {
+                        result.success("eski")
+                    }
+                }
+                "pinWidget" -> {
+                    val mgr = android.appwidget.AppWidgetManager.getInstance(app)
+                    val ok = android.os.Build.VERSION.SDK_INT >= 26 && mgr.isRequestPinAppWidgetSupported &&
+                        mgr.requestPinAppWidget(android.content.ComponentName(app, KopruWidget::class.java), null, null)
+                    result.success(ok)
+                }
                 "widgetState" -> {
                     KopruWidget.setState(app, call.argument<String>("title") ?: "Pusula Köprü",
                         call.argument<String>("sub") ?: "", call.argument<Boolean>("on") == true)

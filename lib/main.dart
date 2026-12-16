@@ -11,6 +11,8 @@ import 'l10n.dart';
 import 'theme.dart';
 import 'ui/desktop.dart';
 import 'ui/mobile.dart';
+import 'ui/settings_ui.dart';
+import 'package:window_manager/window_manager.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -26,10 +28,25 @@ Future<void> main(List<String> args) async {
   if (si >= 0) Kopru.i.pendingSend = args.sublist(si + 1);
   await Kopru.i.start();
   runApp(const KopruApp());
+  // CI ekran görüntüsü: KOPRU_EKRAN=<bölüm|liste> ayarları açar; KOPRU_EKRAN_TEL=1 telefon boyutu
+  final shot = Platform.environment['KOPRU_EKRAN'];
+  if (shot != null && !Platform.isAndroid) {
+    if (Platform.environment['KOPRU_EKRAN_TEL'] == '1') {
+      await windowManager.setMinimumSize(const Size(360, 600));
+      await windowManager.setSize(const Size(412, 860));
+    } else {
+      await windowManager.setSize(const Size(1180, 780));
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      KopruApp.navKey.currentState?.push(MaterialPageRoute(builder: (_) => SettingsView(initial: shot == 'liste' ? null : shot)));
+    });
+  }
 }
 
 class KopruApp extends StatefulWidget {
   const KopruApp({super.key});
+
+  static final navKey = GlobalKey<NavigatorState>();
 
   /// Dil değişince bütün arayüzü yeniden çiz.
   static void setLang(BuildContext context, String v) async {
@@ -78,6 +95,7 @@ class _KopruAppState extends State<KopruApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return MaterialApp(
       key: ValueKey(_gen),
+      navigatorKey: Platform.environment['KOPRU_EKRAN'] != null ? KopruApp.navKey : null,
       title: 'Pusula Köprü',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
