@@ -111,7 +111,37 @@ class Kopru extends ChangeNotifier {
   /// okuyabildiği bir dosyaya (0600) düşülür.
   File get _peersFile => File('$homeDir/.local/share/pusula-kopru/peers.json');
 
+  /// Linux: Secret Service var mı? Yoksa flutter_secure_storage yerel kodda çöküyor (yakalanamıyor),
+  /// bu yüzden önce D-Bus'a sorulur.
+  bool? _secretOk;
+  Future<bool> _secretAvailable() async {
+    if (!Platform.isLinux) return true;
+    if (_secretOk != null) return _secretOk!;
+    var ok = false;
+    for (final m in ['ListNames', 'ListActivatableNames']) {
+      try {
+        final r = await Process.run('dbus-send', [
+          '--session', '--print-reply', '--dest=org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus.$m'
+        ]).timeout(const Duration(seconds: 3));
+        if (r.exitCode == 0 && '${r.stdout}'.contains('"org.freedesktop.secrets"')) ok = true;
+      } catch (_) {}
+      if (ok) break;
+      try {
+        final r = await Process.run('gdbus', [
+          'call', '--session', '--dest', 'org.freedesktop.DBus', '--object-path', '/org/freedesktop/DBus', '--method', 'org.freedesktop.DBus.$m'
+        ]).timeout(const Duration(seconds: 3));
+        if (r.exitCode == 0 && '${r.stdout}'.contains("'org.freedesktop.secrets'")) ok = true;
+      } catch (_) {}
+      if (ok) break;
+    }
+    return _secretOk = ok;
+  }
+
   Future<String?> _readSecret(String key) async {
+    if (!await _secretAvailable()) {
+      final f = _peersFile;
+      return f.existsSync() ? f.readAsStringSync() : null;
+    }
     try {
       final v = await _secure.read(key: key);
       if (v != null || !Platform.isLinux) return v;
@@ -123,12 +153,14 @@ class Kopru extends ChangeNotifier {
   }
 
   Future<void> _writeSecret(String key, String value) async {
-    try {
-      await _secure.write(key: key, value: value);
-      if (Platform.isLinux && _peersFile.existsSync()) _peersFile.deleteSync();
-      return;
-    } catch (_) {
-      if (!Platform.isLinux) rethrow;
+    if (await _secretAvailable()) {
+      try {
+        await _secure.write(key: key, value: value);
+        if (Platform.isLinux && _peersFile.existsSync()) _peersFile.deleteSync();
+        return;
+      } catch (_) {
+        if (!Platform.isLinux) rethrow;
+      }
     }
     final f = _peersFile;
     f.parent.createSync(recursive: true);
@@ -2690,7 +2722,7 @@ class Kopru extends ChangeNotifier {
     active.clear();
     phoneNotifs.clear();
     try {
-      await _secure.delete(key: 'peers');
+      if (await _secretAvailable()) await _secure.delete(key: 'peers');
       if (_peersFile.existsSync()) _peersFile.deleteSync();
     } catch (_) {}
     for (final key in ['history', 'pairLog', 'paused', 'nonces', 'selected', 'backupReceived']) {
