@@ -4,7 +4,10 @@ import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 
+import 'dart:io' show Platform;
+
 import 'aes.dart';
+import 'crypto_pool.dart';
 import 'pq.dart';
 
 /// Şifreleme: eşleşen iki cihazın ortak 32 baytlık anahtarıyla ChaCha20-Poly1305.
@@ -67,6 +70,20 @@ class PairKey {
   }
 
   Future<Uint8List> sealJson(Map<String, dynamic> m) => seal(utf8.encode(jsonEncode(m)));
+
+  /// Dosya parçası için: [seal] ile aynı biçim; ChaCha katmanı varsa ayrı çekirdekte yapılır.
+  Future<Uint8List> sealChunk(List<int> plain, {List<int> aad = const <int>[]}) async {
+    final pool = await CryptoPool.get();
+    return pool == null ? seal(plain, aad: aad) : pool.seal(bytes, plain, aad);
+  }
+
+  /// Dosya parçası için: [open] ile aynı kurallar; ayrı çekirdekte.
+  Future<Uint8List> openChunk(List<int> data, {List<int> aad = const <int>[]}) async {
+    final pool = await CryptoPool.get();
+    if (pool == null) return open(data, aad: aad);
+    if (data.length < 28) throw const FormatException('Eksik veri');
+    return pool.open(bytes, data, aad);
+  }
 
   Future<Map<String, dynamic>> openJson(List<int> data) async {
     final v = jsonDecode(utf8.decode(await open(data)));
@@ -179,6 +196,41 @@ class SessionKey extends PairKey {
     }
     if (!acceptLegacy) throw const FormatException('Tek katmanlı veri kabul edilmez');
     return super.open(data.sublist(10), aad: <int>[...sidBytes, ...aad]);
+  }
+
+  /// AES katmanı: Windows ve Android'de işletim sisteminin motoru (zaten ayrı iş parçacığında);
+  /// Linux/macOS'ta Dart'taki uygulama, havuzda.
+  static bool get _nativeAes => Platform.isWindows || Platform.isAndroid;
+
+  @override
+  Future<Uint8List> sealChunk(List<int> plain, {List<int> aad = const <int>[]}) async {
+    final pool = await CryptoPool.get();
+    if (pool == null) return seal(plain, aad: aad);
+    final inner = await pool.seal(bytes, plain, <int>[...sidBytes, ...aad]);
+    final nonce = randomBytes(12);
+    final outer = _nativeAes
+        ? await AesGcm256.seal(aesKey, nonce, inner, aad: _outerAad(aad))
+        : await pool.aesSeal(aesKey, nonce, inner, _outerAad(aad));
+    return (BytesBuilder(copy: false)
+          ..add(kSessionMagic3)
+          ..add(sidBytes)
+          ..add(nonce)
+          ..add(outer))
+        .toBytes();
+  }
+
+  @override
+  Future<Uint8List> openChunk(List<int> data, {List<int> aad = const <int>[]}) async {
+    final pool = await CryptoPool.get();
+    if (pool == null || data.length < 22 || data[1] != kSessionMagic3[1]) return open(data, aad: aad);
+    if (sessionIdOf(data) != sid) throw const FormatException('Başka oturum');
+    final nonce = data.sublist(10, 22);
+    final body = Uint8List.sublistView(data is Uint8List ? data : Uint8List.fromList(data), 22);
+    final inner = _nativeAes
+        ? await AesGcm256.open(aesKey, nonce, body, aad: _outerAad(aad))
+        : await pool.aesOpen(aesKey, nonce, body, _outerAad(aad));
+    if (inner.length < 28) throw const FormatException('Eksik veri');
+    return pool.open(bytes, inner, <int>[...sidBytes, ...aad]);
   }
 
   /// Verinin oturum kimliği (oturumla şifrelenmemişse null).

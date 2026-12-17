@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math' show Random;
+import 'dart:math' show Random, min;
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart' show Hmac, SecretKey, Sha256;
@@ -39,6 +39,9 @@ part 'sessions.dart';
 const kPort = 47821;
 const kDiscoveryPort = 47822;
 const kChunk = 256 * 1024;
+
+/// Aktarımda aynı anda hazırlanan (şifrelenen / açılan) en fazla parça sayısı.
+const _kPipeline = 6;
 const _kMagic = 'pusula-kopru';
 
 /// Karşı taraf çevrim dışıyken sunucuda bekleyebilen (3 güne kadar) ileti türleri.
@@ -3049,20 +3052,42 @@ class Kopru extends ChangeNotifier {
       final sw = Stopwatch()..start();
       var lastTick = 0;
       var lastBytes = 0;
-      while (true) {
+      // Hat: birkaç parça aynı anda şifrelenirken (ayrı çekirdeklerde) öncekiler ağa yazılır.
+      // Sıra korunur; biçim aynı.
+      final queue = <(Future<Uint8List>, int, bool)>[];
+      var readPos = sent;
+      var readIndex = index;
+      var readDone = false;
+      void fill() {
+        while (!readDone && queue.length < _kPipeline) {
+          final n = min(kChunk, t.size - readPos);
+          final i = readIndex;
+          final last = readPos + n >= t.size;
+          final flags = last ? 1 : 0;
+          // Okuma sırayla (aynı dosya tutamacında eşzamanlı okuma olmaz); şifreleme paralel
+          final chunk = raf.readSync(n);
+          final f = key.sealChunk(chunk, aad: _aad(t.id, i, flags));
+          f.ignore(); // hata sırası gelince (await) yakalanır
+          queue.add((f, n, last));
+          readPos += n;
+          readIndex++;
+          if (last) readDone = true;
+        }
+      }
+      fill();
+      while (queue.isNotEmpty) {
         if (t.cancelRequested) throw const KopruError('İptal edildi');
-        final chunk = await raf.read(kChunk);
-        final last = sent + chunk.length >= t.size || chunk.isEmpty;
-        final flags = last ? 1 : 0;
-        final sealed = await key.seal(chunk, aad: _aad(t.id, index, flags));
+        final (f, n, last) = queue.removeAt(0);
+        final sealed = await f;
+        fill();
         final header = ByteData(5)
           ..setUint32(0, sealed.length)
-          ..setUint8(4, flags);
+          ..setUint8(4, last ? 1 : 0);
         out.add(header.buffer.asUint8List());
         out.add(sealed);
         // Karşı taraf 30 saniye veri almıyorsa bağlantı kopmuştur: dur, kaldığı yerden sürecek
         await out.flush().timeout(const Duration(seconds: 30));
-        sent += chunk.length;
+        sent += n;
         index++;
         t.done = sent;
         final ms = sw.elapsedMilliseconds;
@@ -3239,6 +3264,14 @@ class Kopru extends ChangeNotifier {
     var lastTick = 0;
     var lastBytes = 0;
     try {
+      final opening = <Future<Uint8List>>[];
+      Future<void> drainOne() async {
+        final plain = await opening.removeAt(0);
+        sink.add(plain);
+        received += plain.length;
+        if (received > size) throw const FormatException('Bildirilen boyut aşıldı');
+      }
+
       // 30 saniye hiç veri gelmezse (Wi-Fi koptu, bağlantı kapanmadan) aktarım kesilir
       await for (final d in stream.timeout(const Duration(seconds: 30))) {
         if (gotLast) continue;
@@ -3258,16 +3291,20 @@ class Kopru extends ChangeNotifier {
           final flags = bd.getUint8(4);
           if (len > kChunk + 128) throw const FormatException('Bozuk parça');
           if (buf.length - off - 5 < len) break;
-          final sealed = Uint8List.sublistView(buf, off + 5, off + 5 + len);
-          final plain = await _openData(peer, sealed, aad: _aad(id, index, flags));
-          sink.add(plain);
-          received += plain.length;
-          if (received > size) throw const FormatException('Bildirilen boyut aşıldı');
+          // Kopya: buf birazdan yeniden kullanılır, açma işi ise sürerken
+          final sealed = Uint8List.fromList(Uint8List.sublistView(buf, off + 5, off + 5 + len));
+          final f = _openData(peer, sealed, aad: _aad(id, index, flags));
+          f.ignore(); // hata sırası gelince (await) yakalanır
+          opening.add(f);
           index++;
           off += 5 + len;
           if (flags & 1 == 1) {
             gotLast = true;
             break;
+          }
+          // Birkaç parça aynı anda açılır (ayrı çekirdeklerde); diske sırayla yazılır
+          while (opening.length >= _kPipeline) {
+            await drainOne();
           }
         }
         buf = off == 0 ? buf : Uint8List.fromList(Uint8List.sublistView(buf, off));
@@ -3282,6 +3319,10 @@ class Kopru extends ChangeNotifier {
           notifyListeners();
         }
       }
+      while (opening.isNotEmpty) {
+        await drainOne();
+      }
+      t.done = received;
       await sink.close();
       ok = gotLast && received == size;
     } catch (_) {

@@ -394,7 +394,7 @@ extension KopruSessions on Kopru {
     Object? err;
     for (final key in keys) {
       try {
-        return await key.open(data, aad: aad);
+        return await key.openChunk(data, aad: aad);
       } catch (e) {
         err = e;
       }
