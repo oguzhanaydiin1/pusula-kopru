@@ -1,5 +1,9 @@
 # Sürüm notları
 
+## 1.2.3
+- **Daha hızlı aktarım:** Şifreleme artık telefonun ve bilgisayarın birden çok çekirdeğinde aynı anda yapılıyor; bir parça ağa giderken sonrakiler hazırlanıyor. Özellikle telefondan bilgisayara gönderirken fark edilir. Şifreleme aynı: iki kat, beş katmanlı anahtar.
+- **Açık kaynak lisansları:** Ayarlar → Hakkında'da kullandığımız açık kaynak kütüphaneler ve lisansları.
+
 ## 1.2.2
 
 - **Pıtı bağlantısı:** Windows'ta Pıtı (OA Labs masaüstü yol arkadaşı) açıksa telefonun pili azalınca ve yakındaki biri dosya göndermek isteyince o da söyler. Dosya, metin ve bildirim içerikleri Pıtı'ya gitmez. Pıtı kapalıysa hiçbir şey değişmez.
