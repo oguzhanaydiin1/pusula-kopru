@@ -555,6 +555,13 @@ class _SettingsViewState extends State<SettingsView> with WidgetsBindingObserver
                             child: Text(L('{0} indir', [u.version])))
                         : TextButton(onPressed: _checkUpdate, child: Text(_updateText ?? L('Güncellemeleri denetle'))));
               }),
+              _Item(L('Açık kaynak lisansları'), 'açık kaynak lisans open source licenses liboqs', () => _row(Icons.description_outlined, L('Açık kaynak lisansları'),
+                  sub: L('Pusula Köprü\'nün kullandığı açık kaynak kütüphaneler ve lisansları'),
+                  onTap: () => showLicensePage(
+                        context: context,
+                        applicationName: 'Pusula Köprü',
+                        applicationVersion: appVersion == '0.0.0' ? null : appVersion,
+                      ))),
             ]
           ),
           (_bare, [_Item(L('Uygulama hakkında'), 'oa labs about', () => const AboutCard())]),

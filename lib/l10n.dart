@@ -23,6 +23,8 @@ String L(String tr, [List<Object?> args = const []]) {
 }
 
 const _en = <String, String>{
+  'Açık kaynak lisansları': 'Open source licenses',
+  'Pusula Köprü\'nün kullandığı açık kaynak kütüphaneler ve lisansları': 'Open source libraries Pusula Köprü uses, and their licenses',
   'Genel': 'General',
   'Dil, tema ve bu cihazın adı': 'Language, theme and this device\'s name',
   'Cihazların, güvenlik numarası ve Hepsine gönder': 'Your devices, safety number and Send to all',

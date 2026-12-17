@@ -12,6 +12,7 @@ import 'theme.dart';
 import 'ui/desktop.dart';
 import 'ui/mobile.dart';
 import 'ui/settings_ui.dart';
+import 'core/lisanslar.dart';
 import 'package:window_manager/window_manager.dart';
 
 Future<void> main(List<String> args) async {
@@ -26,6 +27,7 @@ Future<void> main(List<String> args) async {
   // Gezgin sağ tık menüsü: pusula_kopru.exe --send "dosya"
   final si = args.indexOf('--send');
   if (si >= 0) Kopru.i.pendingSend = args.sublist(si + 1);
+  registerNativeLicenses();
   await Kopru.i.start();
   runApp(const KopruApp());
   // CI ekran görüntüsü: KOPRU_EKRAN=<bölüm|liste> ayarları açar; KOPRU_EKRAN_TEL=1 telefon boyutu
@@ -38,7 +40,13 @@ Future<void> main(List<String> args) async {
       await windowManager.setSize(const Size(1180, 780));
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      KopruApp.navKey.currentState?.push(MaterialPageRoute(builder: (_) => SettingsView(initial: shot == 'liste' ? null : shot)));
+      final nav = KopruApp.navKey.currentState;
+      if (nav == null) return;
+      if (shot == 'lisans') {
+        showLicensePage(context: nav.context, applicationName: 'Pusula Köprü');
+      } else {
+        nav.push(MaterialPageRoute(builder: (_) => SettingsView(initial: shot == 'liste' ? null : shot)));
+      }
     });
   }
 }
