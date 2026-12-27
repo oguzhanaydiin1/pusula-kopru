@@ -115,9 +115,29 @@ class Deprem extends ChangeNotifier {
   /// Test için: güvenli depo yerine bellek
   final Map<String, String>? memSecure;
 
-  Future<String?> _sRead(String k) async => memSecure != null ? memSecure![k] : _secure.read(key: k);
-  Future<void> _sWrite(String k, String v) async => memSecure != null ? memSecure![k] = v : _secure.write(key: k, value: v);
-  Future<void> _sDelete(String k) async => memSecure != null ? memSecure!.remove(k) : _secure.delete(key: k);
+  Future<String?> _sRead(String k) async {
+    final m = memSecure;
+    if (m != null) return m[k];
+    return _secure.read(key: k);
+  }
+
+  Future<void> _sWrite(String k, String v) async {
+    final m = memSecure;
+    if (m != null) {
+      m[k] = v;
+    } else {
+      await _secure.write(key: k, value: v);
+    }
+  }
+
+  Future<void> _sDelete(String k) async {
+    final m = memSecure;
+    if (m != null) {
+      m.remove(k);
+    } else {
+      await _secure.delete(key: k);
+    }
+  }
 
   SimpleKeyPair? _signKp;
   SimpleKeyPair? _xKp;
