@@ -16,6 +16,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../updater.dart' show appVersion;
 import '../l10n.dart';
 import 'crypto.dart';
+import 'deprem.dart';
 import 'kasa.dart';
 import 'models.dart';
 import 'native.dart';
@@ -2789,6 +2790,7 @@ class Kopru extends ChangeNotifier {
       }
     } catch (_) {}
     await Kasa.i.destroy();
+    if (Platform.isAndroid) await Deprem.i.wipe();
     Native.setBackground(false);
     _emit(KopruEvent('error', text: L('Köprü verileri silindi.')));
     notifyListeners();
