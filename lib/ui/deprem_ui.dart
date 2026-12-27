@@ -100,7 +100,9 @@ class _DepremScreenState extends State<DepremScreen> {
       final loc = await _location();
       await d.report('iyi', detail: loc);
       ctl.answered();
-      if (mounted) showSnack(context, L('"İyiyim" acil durum kişilerine yola çıktı'));
+      if (mounted) {
+        showSnack(context, d.contacts.isEmpty ? L('Önce acil durum kişisi ekle') : L('"İyiyim" acil durum kişilerine yola çıktı'));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
