@@ -16,6 +16,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../updater.dart' show appVersion;
 import '../l10n.dart';
 import 'crypto.dart';
+import 'kasa.dart';
 import 'models.dart';
 import 'native.dart';
 import 'notifier.dart';
@@ -292,6 +293,8 @@ class Kopru extends ChangeNotifier {
     started = true;
     _prefs = await SharedPreferences.getInstance();
     _loadNonces();
+    await Kasa.i.load();
+    Kasa.i.autoLockMinutes = _prefs.getInt('kasaKilit') ?? 5;
     if (Platform.isAndroid && (_prefs.getBool('lost') ?? false)) {
       unawaited(Native.lostMode(true, _prefs.getString('lostMsg') ?? ''));
     }
@@ -2742,6 +2745,7 @@ class Kopru extends ChangeNotifier {
         if (d.existsSync()) d.deleteSync(recursive: true);
       }
     } catch (_) {}
+    await Kasa.i.destroy();
     Native.setBackground(false);
     _emit(KopruEvent('error', text: L('Köprü verileri silindi.')));
     notifyListeners();
