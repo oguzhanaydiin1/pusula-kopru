@@ -536,9 +536,9 @@ class Deprem extends ChangeNotifier {
 
   Future<void> _sendInventory(String endpoint) async {
     final ids = _store.keys.toList();
-    // 1500 kimlik ≈ 25 KB; daha çoksa parçala
-    for (var i = 0; i < ids.length || i == 0; i += 1500) {
-      final part = ids.sublist(i, min(ids.length, i + 1500));
+    // 1000 kimlik ≈ 22 KB (Nearby tek parça sınırı 32 KB); daha çoksa parçala
+    for (var i = 0; i < ids.length || i == 0; i += 1000) {
+      final part = ids.sublist(i, min(ids.length, i + 1000));
       await _sendTo(endpoint, {'m': 'var', 'ids': part});
       if (ids.isEmpty) break;
     }
