@@ -31,7 +31,10 @@ class DepremCtl implements DepremLink {
   static const askWindow = Duration(minutes: 10);
 
   /// Enkaz altındaki işaretin kimliği (yardım çağrısında da yazar; kurtarıcı eşleştirir)
-  Uint8List get beaconId => Uint8List.fromList(base64Url.decode('${d.myKeyId}${'=' * ((4 - d.myKeyId.length % 4) % 4)}').sublist(0, 8));
+  Uint8List get beaconId {
+    if (d.myKeyId.length < 11) return Uint8List(8);
+    return Uint8List.fromList(base64Url.decode('${d.myKeyId}${'=' * ((4 - d.myKeyId.length % 4) % 4)}').sublist(0, 8));
+  }
   String get beaconIdStr => base64Url.encode(beaconId);
 
   Future<void> init(String name) async {

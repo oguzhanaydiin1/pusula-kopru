@@ -141,9 +141,10 @@ class Deprem extends ChangeNotifier {
 
   SimpleKeyPair? _signKp;
   SimpleKeyPair? _xKp;
-  late String mySign; // b64u
-  late String myXPub;
-  late String myKeyId;
+  String mySign = ''; // b64u (yüklenmeden boş)
+  String myXPub = '';
+  String myKeyId = '';
+  bool get ready => mySign.isNotEmpty;
   String myName = 'Telefon';
 
   final contacts = <DepremContact>[];

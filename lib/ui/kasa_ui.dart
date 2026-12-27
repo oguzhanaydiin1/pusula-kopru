@@ -214,8 +214,8 @@ class _KasaSetupState extends State<_KasaSetup> {
     if (code != null) return _recovery(code);
     final st = _strength;
     final stColor = st >= 3 ? OA.green : (st == 2 ? OA.amber : OA.danger);
-    return ListView(padding: EdgeInsets.fromLTRB(20, 12, 20, 32), children: [
-      IconBox(Icons.lock_outline, size: 64, color: OA.amber, radius: 18),
+    return _narrow(ListView(padding: EdgeInsets.fromLTRB(20, 12, 20, 32), children: [
+      Align(alignment: Alignment.centerLeft, child: IconBox(Icons.lock_outline, size: 64, color: OA.amber, radius: 18)),
       SizedBox(height: 18),
       Text(L('Kasa için bir parola belirle'), style: oaDisplay(26)),
       SizedBox(height: 8),
@@ -261,11 +261,11 @@ class _KasaSetupState extends State<_KasaSetup> {
               ])
             : Text(L('Devam')),
       ),
-    ]);
+    ]));
   }
 
   Widget _recovery(String code) {
-    return ListView(padding: EdgeInsets.fromLTRB(20, 12, 20, 32), children: [
+    return _narrow(ListView(padding: EdgeInsets.fromLTRB(20, 12, 20, 32), children: [
       Text(L('Kurtarma kodun'), style: oaDisplay(26)),
       SizedBox(height: 8),
       Text(L('Parolanı unutursan kasayı yalnız bu kodla açabilirsin. Bir kâğıda yaz ve güvenli bir yerde sakla. Bu kod bir daha gösterilmeyecek.'),
@@ -296,9 +296,15 @@ class _KasaSetupState extends State<_KasaSetup> {
         style: FilledButton.styleFrom(minimumSize: Size(0, 52)),
         child: Text(L('Kasayı aç')),
       ),
-    ]);
+    ]));
   }
 }
+
+/// Geniş ekranda (bilgisayar) ortada, okunur genişlikte
+Widget _narrow(Widget child) => Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(constraints: BoxConstraints(maxWidth: 560), child: child),
+    );
 
 Widget _warning(String text) => Container(
       padding: EdgeInsets.all(14),
@@ -572,7 +578,7 @@ class _KasaListState extends State<_KasaList> {
   Widget build(BuildContext context) {
     final kasa = Kasa.i;
     final items = kasa.items;
-    return Stack(children: [
+    return _narrow(Stack(children: [
       ListView(padding: EdgeInsets.fromLTRB(16, 8, 16, 100), children: [
         Text(
           items.isEmpty ? L('Kasa boş') : L('{0} dosya · {1}', [items.length, formatSize(kasa.totalBytes)]),
@@ -616,7 +622,7 @@ class _KasaListState extends State<_KasaList> {
           label: Text(L('Kasaya ekle')),
         ),
       ),
-    ]);
+    ]));
   }
 
   Widget _row(KasaItem it) {
