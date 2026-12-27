@@ -29,6 +29,8 @@ class Native {
           onVolumeKey?.call(call.arguments?.toString() ?? '');
         case 'bt':
           if (call.arguments is Map) onBt?.call(Map<String, dynamic>.from(call.arguments as Map));
+        case 'mesh':
+          if (call.arguments is Map) onMesh?.call(Map<String, dynamic>.from(call.arguments as Map));
         case 'notificationRemoved':
           onNotificationRemoved?.call(call.arguments?.toString() ?? '');
       }
@@ -194,6 +196,16 @@ class Native {
 
   /// Widget'ı ana ekrana ekleme penceresi (başlatıcı destekliyorsa).
   static Future<bool> pinWidget() async => (await _call<bool>('pinWidget')) ?? false;
+
+  // ---------------------------------------------------------------- deprem modu
+  static void Function(Map<String, dynamic>)? onMesh;
+  static Future<bool> meshStart(String name) async => (await _call<bool>('meshStart', {'name': name})) ?? false;
+  static Future<void> meshStop() => _call('meshStop');
+  static Future<bool> meshSend(String id, Uint8List b) async => (await _call<bool>('meshSend', {'id': id, 'b': b})) ?? false;
+  static Future<bool> meshBeacon(bool on, Uint8List sid) async => (await _call<bool>('meshBeacon', {'on': on, 'sid': sid})) ?? false;
+  static Future<bool> meshScan(bool on) async => (await _call<bool>('meshScan', {'on': on})) ?? false;
+  static Future<void> shakeWatch(bool on) => _call('shakeWatch', {'on': on});
+  static Future<bool> smsCompose(String to, String body) async => (await _call<bool>('smsCompose', {'to': to, 'body': body})) ?? false;
 
   /// Ana ekran widget'ının gösterdiği durum.
   static Future<void> widgetState(String title, String sub, bool on) =>

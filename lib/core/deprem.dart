@@ -363,6 +363,7 @@ class Deprem extends ChangeNotifier {
         if (detail?['kisi'] != null) 'kisi': detail!['kisi'],
         if (detail?['konum'] != null) 'konum': detail!['konum'],
         if (detail?['adres'] != null) 'adres': detail!['adres'],
+        if (detail?['bid'] != null) 'bid': detail!['bid'],
         if (healthPublic && health.isNotEmpty) 'saglik': health,
       };
       await _accept(await _make('cagri', '*', pub), fromSelf: true);

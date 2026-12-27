@@ -17,6 +17,7 @@ import '../updater.dart' show appVersion;
 import '../l10n.dart';
 import 'crypto.dart';
 import 'deprem.dart';
+import 'deprem_android.dart';
 import 'kasa.dart';
 import 'models.dart';
 import 'native.dart';
@@ -337,6 +338,7 @@ class Kopru extends ChangeNotifier {
     _selectedId = _prefs.getString('selected');
     myName = _prefs.getString('name') ?? '';
     if (myName.isEmpty) myName = await _defaultName();
+    if (Platform.isAndroid) unawaited(DepremCtl.i.init(myName));
 
     try {
       final raw = await _readSecret('peers');

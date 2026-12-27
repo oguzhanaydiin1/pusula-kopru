@@ -193,6 +193,23 @@ object NativeBridge {
                     val name = call.argument<String>("name") ?: "dosya"
                     bg(result) { MediaAccess.copy(app, id, name) }
                 }
+                "meshStart" -> DepremMesh.start(app, call.argument<String>("name") ?: "K") { main.post { result.success(it) } }
+                "meshStop" -> { DepremMesh.stop(app); result.success(true) }
+                "meshSend" -> {
+                    val b = call.argument<ByteArray>("b") ?: ByteArray(0)
+                    result.success(DepremMesh.send(app, call.argument<String>("id") ?: "", b))
+                }
+                "meshBeacon" -> result.success(DepremMesh.beacon(app, call.argument<Boolean>("on") == true, call.argument<ByteArray>("sid") ?: ByteArray(8)))
+                "meshScan" -> result.success(DepremMesh.scanBeacons(app, call.argument<Boolean>("on") == true))
+                "shakeWatch" -> { DepremMesh.shakeWatch(app, call.argument<Boolean>("on") == true); result.success(true) }
+                "smsCompose" -> {
+                    // Mesaj uygulamasını hazır metinle aç (izin gerekmez; kullanıcı kendisi gönderir)
+                    val to = call.argument<String>("to") ?: ""
+                    val body = call.argument<String>("body") ?: ""
+                    val i = android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:" + android.net.Uri.encode(to)))
+                        .putExtra("sms_body", body).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    result.success(try { app.startActivity(i); true } catch (_: Exception) { false })
+                }
                 "btAvailable" -> result.success(NearbyConn.available(app))
                 "btPermission" -> result.success(NearbyConn.hasPermission(app))
                 "btRequest" -> { NearbyConn.request(activityRef?.get()); result.success(activityRef?.get() != null) }

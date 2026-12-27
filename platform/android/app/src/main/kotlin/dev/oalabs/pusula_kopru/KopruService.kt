@@ -38,6 +38,31 @@ class KopruService : Service() {
             context.stopService(Intent(context, KopruService::class.java))
         }
 
+        const val CH_DEPREM = "kopru_deprem"
+        const val DEPREM_ID = 4730
+
+        /** Güçlü sarsıntı: kilit ekranında da açılan "İyi misin?" */
+        fun shakeAlert(context: Context) {
+            channels(context)
+            val open = PendingIntent.getActivity(
+                context, 31,
+                Intent(context, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra("kopru_action", "deprem_soru"),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CH_DEPREM) else @Suppress("DEPRECATION") Notification.Builder(context)
+            val n = b.setSmallIcon(R.drawable.ic_stat_kopru)
+                .setContentTitle(NativeBridge.t(context, "Güçlü sarsıntı algılandı. İyi misin?", "Strong shaking detected. Are you OK?"))
+                .setContentText(NativeBridge.t(context, "Dokun ve durumunu bildir", "Tap to report your status"))
+                .setCategory(Notification.CATEGORY_ALARM)
+                .setContentIntent(open)
+                .setFullScreenIntent(open, true)
+                .setAutoCancel(true)
+                .build()
+            (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(DEPREM_ID, n)
+        }
+
         fun channels(context: Context) {
             if (Build.VERSION.SDK_INT < 26) return
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -47,6 +72,9 @@ class KopruService : Service() {
             })
             nm.createNotificationChannel(NotificationChannel(CH_INCOMING, NativeBridge.t(context, "Gelenler", "Received"), NotificationManager.IMPORTANCE_DEFAULT).apply {
                 description = NativeBridge.t(context, "Bilgisayardan gelen dosya, bağlantı ve metinler", "Files, links and text from the PC")
+            })
+            nm.createNotificationChannel(NotificationChannel(CH_DEPREM, NativeBridge.t(context, "Deprem modu", "Earthquake mode"), NotificationManager.IMPORTANCE_HIGH).apply {
+                description = NativeBridge.t(context, "Sarsıntı sonrası \"İyi misin?\" ve acil durum kişilerinden gelenler", "\"Are you OK?\" after shaking, and messages from emergency contacts")
             })
             nm.createNotificationChannel(NotificationChannel(CH_RING, NativeBridge.t(context, "Telefonu çaldır", "Ring phone"), NotificationManager.IMPORTANCE_HIGH).apply {
                 description = NativeBridge.t(context, "Bilgisayardan telefon çaldırılınca", "When the PC rings the phone")
