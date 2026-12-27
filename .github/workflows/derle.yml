@@ -178,6 +178,12 @@ jobs:
           cek masa-lisans lisans 0
           cek masa-kasa kasa 0
           cek tel-kasa kasa 1
+          cek tel-deprem deprem 1
+          cek tel-deprem-yardim deprem-yardim 1
+          cek tel-deprem-soru deprem-soru 1
+          cek tel-deprem-enkaz deprem-enkaz 1
+          cek tel-deprem-kurtarici deprem-kurtarici 1
+          cek tel-deprem-hazirlik deprem-hazirlik 1
           for f in ekran/*.png; do convert "$f" -trim +repage "$f" || true; done
           ls -la ekran
           # Günlüğe de yaz (yapıt indirilemeyen ortamlardan okunabilsin)

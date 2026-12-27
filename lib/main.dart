@@ -13,6 +13,7 @@ import 'ui/desktop.dart';
 import 'ui/mobile.dart';
 import 'ui/settings_ui.dart';
 import 'ui/kasa_ui.dart';
+import 'ui/deprem_ui.dart';
 import 'core/lisanslar.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -43,7 +44,17 @@ Future<void> main(List<String> args) async {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final nav = KopruApp.navKey.currentState;
       if (nav == null) return;
-      if (shot == 'kasa') {
+      final dep = <String, Widget Function()>{
+        'deprem': () => const DepremScreen(),
+        'deprem-yardim': () => const DepremHelpScreen(),
+        'deprem-soru': () => const DepremAskScreen(),
+        'deprem-enkaz': () => const DepremRubbleScreen(),
+        'deprem-kurtarici': () => const DepremRescuerScreen(),
+        'deprem-hazirlik': () => const DepremPrepScreen(),
+      };
+      if (dep.containsKey(shot)) {
+        nav.push(MaterialPageRoute(builder: (_) => dep[shot]!()));
+      } else if (shot == 'kasa') {
         nav.push(MaterialPageRoute(builder: (_) => const KasaScreen()));
       } else if (shot == 'lisans') {
         showLicensePage(context: nav.context, applicationName: 'Pusula Köprü');

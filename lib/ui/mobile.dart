@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../l10n.dart';
+import '../core/deprem.dart';
 import '../core/kasa.dart';
 import '../core/models.dart';
 import '../core/native.dart';
@@ -17,6 +18,7 @@ import 'desktop.dart' show TransferRow;
 import 'trust_ui.dart';
 import 'extras.dart';
 import 'nearby_ui.dart';
+import 'deprem_ui.dart';
 import 'kasa_ui.dart';
 import 'settings_ui.dart';
 import 'widgets.dart';
@@ -40,6 +42,7 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _sub = k.events.listen(_onEvent);
+    _depSub = Deprem.i.events.stream.listen(_onDeprem);
     Native.onShared = _onShared;
     Native.onRingStopped = () {
       if (_ringOpen && mounted) Navigator.of(context, rootNavigator: true).pop();
@@ -50,8 +53,27 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
     });
   }
 
+  StreamSubscription? _depSub;
+
+  /// Deprem modu: acil durum kişisinden haber, yakında yardım çağrısı
+  void _onDeprem((String, Object) e) {
+    final (kind, o) = e;
+    if (kind == 'durum' && o is DepremContact) {
+      final st = switch (o.status) {
+        'iyi' => L('İyi'),
+        'yardim' => L('YARDIM LAZIM'),
+        'cevapsiz' => L('Sarsıntıdan sonra cevap vermedi'),
+        _ => null,
+      };
+      if (st != null) Notifier.show('${o.name}: $st', o.detail?['adres']?.toString() ?? L('Deprem modu'), always: true);
+    } else if (kind == 'cagri' && o is DepremCall && DateTime.now().difference(o.at) < const Duration(hours: 1)) {
+      Notifier.show(L('Yakında yardım çağrısı'), o.body['adres']?.toString() ?? L('Deprem modunda Yakındakiler\'e bak'));
+    }
+  }
+
   @override
   void dispose() {
+    _depSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _sub?.cancel();
     super.dispose();
@@ -113,6 +135,11 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
 
   Future<void> _onShared(Map<String, dynamic> s) async {
     if (!mounted) return;
+    if (s['action'] == 'deprem_soru') {
+      // Sarsıntı bildiriminden: "İyi misin?"
+      await openDepremAsk(context);
+      return;
+    }
     final p = k.selected;
     if (p == null) {
       showSnack(context, L('Önce bir bilgisayarla eşleş'));
@@ -978,8 +1005,25 @@ class ToolsRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Kasa.i,
+      listenable: Listenable.merge([Kasa.i, Deprem.i]),
       builder: (context, _) => Row(children: [
+        Expanded(
+          child: OACard(
+            padding: EdgeInsets.all(16),
+            onTap: () => openDeprem(context),
+            child: Row(children: [
+              IconBox(Icons.monitor_heart_outlined, size: 40, radius: 12, color: Deprem.i.active ? Color(0xFFF0A49E) : OA.amber),
+              SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(L('Deprem modu'), maxLines: 1, overflow: TextOverflow.ellipsis, style: oaBody(15, weight: FontWeight.w600)),
+                  Text(depremStatus(), maxLines: 1, overflow: TextOverflow.ellipsis, style: oaBody(13, color: OA.muted)),
+                ]),
+              ),
+            ]),
+          ),
+        ),
+        SizedBox(width: 12),
         Expanded(
           child: OACard(
             padding: EdgeInsets.all(16),

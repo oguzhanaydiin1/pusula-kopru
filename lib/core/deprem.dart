@@ -345,7 +345,7 @@ class Deprem extends ChangeNotifier {
 
   /// "İyiyim" / "Yardım lazım" / tatbikat: her acil durum kişisine ayrı şifreli paket;
   /// yardım çağrısı ayrıca herkese açık kaba bir paket olarak da yayılır.
-  Future<void> report(String status, {Map<String, dynamic>? detail, bool test = false}) async {
+  Future<void> report(String status, {Map<String, dynamic>? detail, bool test = false, bool publicCall = true}) async {
     final body = <String, dynamic>{
       'st': status,
       if (detail != null) ...detail,
@@ -357,7 +357,7 @@ class Deprem extends ChangeNotifier {
       c.delivered = false;
       await _accept(p, fromSelf: true);
     }
-    if (status == 'yardim' && !test) {
+    if (status == 'yardim' && !test && publicCall) {
       final pub = <String, dynamic>{
         if (detail?['durum'] != null) 'durum': detail!['durum'],
         if (detail?['kisi'] != null) 'kisi': detail!['kisi'],
