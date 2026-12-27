@@ -97,6 +97,32 @@ object NativeBridge {
                 "storageRoot" -> result.success(Environment.getExternalStorageDirectory().absolutePath)
                 "lostMode" -> { lostMode(call.argument<Boolean>("on") ?: false, call.argument<String>("msg") ?: ""); result.success(true) }
                 "unlockToDismiss" -> unlockToDismiss { ok -> main.post { result.success(ok) } }
+                "copyUri" -> {
+                    // content:// ya da dosya yolu → uygulamanın geçici klasörüne kopya (kasaya almak için)
+                    val src = call.argument<String>("uri") ?: ""
+                    val name = (call.argument<String>("name") ?: "dosya").replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                    Thread {
+                        try {
+                            val dir = File(app.cacheDir, "kasaya").apply { mkdirs() }
+                            val out = File(dir, name)
+                            val input = if (src.startsWith("content://")) app.contentResolver.openInputStream(android.net.Uri.parse(src))
+                                else FileInputStream(File(src))
+                            input!!.use { i -> out.outputStream().use { o -> i.copyTo(o, 256 * 1024) } }
+                            main.post { result.success(out.absolutePath) }
+                        } catch (e: Exception) {
+                            main.post { result.success(null) }
+                        }
+                    }.start()
+                }
+                "deleteUri" -> {
+                    // Köprü'nün kendi İndirilenler'e kaydettiği dosyayı siler (kasaya taşıyınca)
+                    val src = call.argument<String>("uri") ?: ""
+                    val ok = try {
+                        if (src.startsWith("content://")) app.contentResolver.delete(android.net.Uri.parse(src), null, null) > 0
+                        else File(src).delete()
+                    } catch (_: Exception) { false }
+                    result.success(ok)
+                }
                 "saveToDownloads" -> {
                     val path = call.argument<String>("path") ?: ""
                     val name = call.argument<String>("name") ?: File(path).name

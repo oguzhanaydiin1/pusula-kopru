@@ -10,6 +10,7 @@ import '../core/models.dart';
 import '../core/native.dart';
 import '../core/node.dart';
 import '../theme.dart';
+import 'kasa_ui.dart' show moveHistoryToKasa;
 
 /// OA işareti + "Köprü" yazısı.
 class OALogo extends StatelessWidget {
@@ -176,6 +177,33 @@ class HistoryTile extends StatelessWidget {
           await copyText(context, h.name);
         }
       },
+      onLongPress: !canOpen
+          ? null
+          : () async {
+              final v = await showModalBottomSheet<String>(
+                context: context,
+                backgroundColor: OA.surface,
+                builder: (ctx) => SafeArea(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    ListTile(title: Text(h.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: oaBody(14, color: OA.muted))),
+                    ListTile(leading: Icon(Icons.open_in_new), title: Text(L('Aç')), onTap: () => Navigator.pop(ctx, 'open')),
+                    ListTile(
+                      leading: Icon(Icons.lock_outline, color: OA.amber),
+                      title: Text(L('Kasaya taşı'), style: TextStyle(color: OA.amber, fontWeight: FontWeight.w600)),
+                      subtitle: Text(L('Şifrelenir, asıl dosya silinir')),
+                      onTap: () => Navigator.pop(ctx, 'kasa'),
+                    ),
+                  ]),
+                ),
+              );
+              if (!context.mounted) return;
+              if (v == 'open') {
+                final err = await Kopru.i.openHistoryItem(h);
+                if (err != null && context.mounted) showSnack(context, err);
+              } else if (v == 'kasa') {
+                await moveHistoryToKasa(context, h);
+              }
+            },
       child: Padding(
         padding: EdgeInsets.symmetric(vertical: compact ? 12 : 14),
         child: Row(children: [

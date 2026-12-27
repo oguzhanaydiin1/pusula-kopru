@@ -12,6 +12,7 @@ import 'theme.dart';
 import 'ui/desktop.dart';
 import 'ui/mobile.dart';
 import 'ui/settings_ui.dart';
+import 'ui/kasa_ui.dart';
 import 'core/lisanslar.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -42,7 +43,9 @@ Future<void> main(List<String> args) async {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final nav = KopruApp.navKey.currentState;
       if (nav == null) return;
-      if (shot == 'lisans') {
+      if (shot == 'kasa') {
+        nav.push(MaterialPageRoute(builder: (_) => const KasaScreen()));
+      } else if (shot == 'lisans') {
         showLicensePage(context: nav.context, applicationName: 'Pusula Köprü');
       } else {
         nav.push(MaterialPageRoute(builder: (_) => SettingsView(initial: shot == 'liste' ? null : shot)));

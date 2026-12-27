@@ -107,6 +107,12 @@ class Native {
     }
   }
 
+  /// content:// ya da dosya yolunu geçici bir dosyaya kopyalar (kasaya almak için)
+  static Future<String?> copyUri(String uri, String name) => _call<String>('copyUri', {'uri': uri, 'name': name});
+
+  /// Köprü'nün kaydettiği bir dosyayı siler
+  static Future<bool> deleteUri(String uri) async => (await _call<bool>('deleteUri', {'uri': uri})) ?? false;
+
   static Future<bool> openDownloads() async => await _call<bool>('openDownloads') ?? false;
 
   static Future<bool> openInPusula(String url) async => await _call<bool>('openInPusula', {'url': url}) ?? false;

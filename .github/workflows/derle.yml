@@ -176,6 +176,8 @@ jobs:
           cek tel-cihazlar cihazlar 1
           cek masa-cihazlar cihazlar 0
           cek masa-lisans lisans 0
+          cek masa-kasa kasa 0
+          cek tel-kasa kasa 1
           for f in ekran/*.png; do convert "$f" -trim +repage "$f" || true; done
           ls -la ekran
           # Günlüğe de yaz (yapıt indirilemeyen ortamlardan okunabilsin)

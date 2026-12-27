@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../l10n.dart';
+import '../core/kasa.dart';
 import '../core/models.dart';
 import '../core/native.dart';
 import '../core/node.dart';
@@ -16,6 +17,7 @@ import 'desktop.dart' show TransferRow;
 import 'trust_ui.dart';
 import 'extras.dart';
 import 'nearby_ui.dart';
+import 'kasa_ui.dart';
 import 'settings_ui.dart';
 import 'widgets.dart';
 
@@ -335,6 +337,8 @@ class _HomeTab extends StatelessWidget {
             ]),
             SizedBox(height: 18),
             if (p == null) ..._empty(context) else ..._content(context, p),
+            SizedBox(height: 16),
+            const ToolsRow(),
           ],
         );
       },
@@ -965,3 +969,34 @@ class SendingScreen extends StatelessWidget {
 }
 
 
+
+
+/// Ana sayfanın altındaki araçlar: Kasa ve Deprem modu
+class ToolsRow extends StatelessWidget {
+  const ToolsRow({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Kasa.i,
+      builder: (context, _) => Row(children: [
+        Expanded(
+          child: OACard(
+            padding: EdgeInsets.all(16),
+            onTap: () => openKasa(context),
+            child: Row(children: [
+              IconBox(Icons.lock_outline, size: 40, radius: 12),
+              SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(L('Kasa'), style: oaBody(15, weight: FontWeight.w600)),
+                  Text(kasaStatus(), maxLines: 1, overflow: TextOverflow.ellipsis, style: oaBody(13, color: OA.muted)),
+                ]),
+              ),
+            ]),
+          ),
+        ),
+      ]),
+    );
+  }
+}

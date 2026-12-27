@@ -702,6 +702,49 @@ class Kopru extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Gelen bir dosyayı kasaya taşır: şifreli kopya kasaya, asıl dosya silinir, geçmişte adı kalır.
+  /// Hata olursa Türkçe ileti döner.
+  Future<String?> moveToKasa(HistoryItem h) async {
+    final loc = h.location;
+    if (loc == null) return L('Dosya bulunamadı');
+    if (!Kasa.i.isOpen) return L('Önce kasayı aç');
+    String? path = loc;
+    if (Platform.isAndroid) path = await Native.copyUri(loc, h.name);
+    if (path == null || !File(path).existsSync()) return L('Dosya açılamadı. Silinmiş ya da taşınmış olabilir.');
+    try {
+      await Kasa.i.addFile(path, name: h.name, mime: h.mime, origin: L('{0} cihazından', [h.peerName]));
+    } catch (e) {
+      return '$e';
+    } finally {
+      if (Platform.isAndroid) {
+        try {
+          File(path).deleteSync();
+        } catch (_) {}
+      }
+    }
+    if (Platform.isAndroid) {
+      await Native.deleteUri(loc);
+    } else {
+      try {
+        File(loc).deleteSync();
+      } catch (_) {}
+    }
+    final i = history.indexOf(h);
+    if (i >= 0) {
+      history[i] = HistoryItem(kind: h.kind, name: h.name, incoming: h.incoming, peerName: h.peerName, at: h.at, size: h.size, mime: h.mime, ok: h.ok);
+      await _prefs.setString('history', jsonEncode(history.map((e) => e.toJson()).toList()));
+    }
+    notifyListeners();
+    return null;
+  }
+
+  Future<void> setKasaAutoLock(int minutes) async {
+    Kasa.i.autoLockMinutes = minutes;
+    await _prefs.setInt('kasaKilit', minutes);
+    Kasa.i.touch();
+    notifyListeners();
+  }
+
   Future<void> clearHistory() async {
     history.clear();
     await _prefs.remove('history');
