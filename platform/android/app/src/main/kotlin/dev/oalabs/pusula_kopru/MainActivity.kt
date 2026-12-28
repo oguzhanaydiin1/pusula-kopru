@@ -61,6 +61,13 @@ class MainActivity : FlutterActivity() {
         super.onDestroy()
     }
 
+    @Deprecated("Belge tarayıcı sonucu")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (DocScan.onResult(this, requestCode, resultCode, data)) return
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

@@ -12,6 +12,7 @@ import '../core/native.dart';
 import '../core/node.dart';
 import '../l10n.dart';
 import '../theme.dart';
+import 'scan_ui.dart' show openScan;
 import 'widgets.dart';
 
 // ============================================================================ Şifreli kasa ekranları
@@ -734,14 +735,27 @@ class _KasaListState extends State<_KasaList> {
         left: 16,
         right: 16,
         bottom: 16,
-        child: FilledButton.icon(
-          onPressed: _busy ? null : _add,
-          style: FilledButton.styleFrom(minimumSize: Size(0, 52)),
-          icon: _busy
-              ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: OA.amberInk))
-              : Icon(Icons.add),
-          label: Text(L('Kasaya ekle')),
-        ),
+        child: Row(children: [
+          Expanded(
+            child: FilledButton.icon(
+              onPressed: _busy ? null : _add,
+              style: FilledButton.styleFrom(minimumSize: Size(0, 52)),
+              icon: _busy
+                  ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: OA.amberInk))
+                  : Icon(Icons.add),
+              label: Text(L('Kasaya ekle')),
+            ),
+          ),
+          if (Platform.isAndroid) ...[
+            SizedBox(width: 10),
+            IconButton.filledTonal(
+              tooltip: L('Belge tara'),
+              onPressed: _busy ? null : () => openScan(context),
+              style: IconButton.styleFrom(minimumSize: Size(52, 52)),
+              icon: Icon(Icons.document_scanner_outlined),
+            ),
+          ],
+        ]),
       ),
     ]));
   }

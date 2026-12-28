@@ -219,6 +219,11 @@ class Native {
   static Future<void> shakeWatch(bool on) => _call('shakeWatch', {'on': on});
   static Future<bool> smsCompose(String to, String body) async => (await _call<bool>('smsCompose', {'to': to, 'body': body})) ?? false;
   static Future<bool> shareText(String text, String title) async => (await _call<bool>('shareText', {'text': text, 'title': title})) ?? false;
+  /// Belge tara: {'path': pdf, 'pages': n} ya da {'err': 'iptal'|'yok'|...}
+  static Future<Map<String, dynamic>> docScan() async {
+    final r = await _call<Map>('docScan');
+    return r == null ? {'err': 'yok'} : Map<String, dynamic>.from(r);
+  }
   static Future<bool> dial(String tel) async => (await _call<bool>('dial', {'tel': tel})) ?? false;
   /// Yüklüyse açar ('app'), değilse mağazada arar ('store'); olmazsa ''
   static Future<String> openApp(List<String> pkgs, String search) async => (await _call<String>('openApp', {'pkgs': pkgs, 'search': search})) ?? '';

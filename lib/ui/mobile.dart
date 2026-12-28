@@ -20,6 +20,7 @@ import 'extras.dart';
 import 'nearby_ui.dart';
 import 'deprem_ui.dart';
 import 'kasa_ui.dart';
+import 'scan_ui.dart' show openScan;
 import 'settings_ui.dart';
 import 'widgets.dart';
 
@@ -177,6 +178,10 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
     }
     if (s['action'] == 'kasa') {
       await openKasa(context);
+      return;
+    }
+    if (s['action'] == 'tara') {
+      await openScan(context);
       return;
     }
     final p = k.selected;

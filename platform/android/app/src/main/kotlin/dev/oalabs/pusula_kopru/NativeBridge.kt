@@ -229,6 +229,7 @@ object NativeBridge {
                         .putExtra("sms_body", body).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                     result.success(try { app.startActivity(i); true } catch (_: Exception) { false })
                 }
+                "docScan" -> DocScan.start(activityRef?.get(), result)
                 "shareText" -> {
                     // Sistem paylaşma menüsü (WhatsApp, Telegram, e-posta…)
                     val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
