@@ -1,5 +1,14 @@
 # Sürüm notları
 
+## 1.4.0
+- **Dijital emanet:** Kasanı uzun süre (90 gün, 180 gün ya da 1 yıl) açmazsan, seçtiğin dosyalar güvendiğin kişiye açılır. O güne kadar o da göremez: anahtarın yarısı onun cihazında, yarısı sunucuda durur. Süre dolmadan üç kez "Orada mısın?" diye sorulur; cevap gelmezse kişiye haber gider ve emanet 48 saat sonra açılır.
+- **Zorlama parolası:** Biri seni kasayı açmaya zorlarsa ikinci parolayı girersin. Sahte bir kasa açılır ya da gerçek kasa kalıcı olarak silinir; istersen acil durum kişilerine sessizce haber ve konum gider. Kimse farkı anlamaz.
+- **Belge tara:** Telefonun kamerasıyla belge tara; kenarlar kendiliğinden bulunur, PDF olarak bilgisayara gider ya da kasaya konur.
+- **Ağsız doğrudan aktarım:** Aynı Wi-Fi'de değilken büyük dosyalar için telefon şifreli bir Wi-Fi açar, Windows bilgisayar ona bağlanır; internet harcamadan tam hızda gider, bitince bilgisayar eski Wi-Fi'sine döner.
+- **Sağ tık menüsü:** Windows'ta "Pusula Köprü ile gönder" altında artık cihaz listesi, Hepsine gönder ve telefondaki kasaya gönder var.
+- **Simge kısayolları:** Uygulama simgesine uzun basınca Deprem modu, Belge tara ve Kasa.
+- Kasa ve Deprem modu ana ekrandan Ayarlar'a taşındı; ana ekran sadeleşti.
+
 ## 1.3.0
 - **Deprem modu:** İnternet ve şebeke çökse bile telefonlar birbirine Bluetooth ve Wi-Fi ile bağlanır; "İyiyim" ya da "Yardım lazım" mesajın telefondan telefona taşınarak ailene ulaşır. Mesajlar şifrelidir; taşıyan telefonlar okuyamaz.
   - Acil durum kişilerini önceden QR kodla eklersin; mesaj ulaşınca "alındı" bilgisi döner.
