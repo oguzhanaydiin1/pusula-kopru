@@ -1,5 +1,14 @@
 # Sürüm notları
 
+## 1.3.0
+- **Deprem modu:** İnternet ve şebeke çökse bile telefonlar birbirine Bluetooth ve Wi-Fi ile bağlanır; "İyiyim" ya da "Yardım lazım" mesajın telefondan telefona taşınarak ailene ulaşır. Mesajlar şifrelidir; taşıyan telefonlar okuyamaz.
+  - Acil durum kişilerini önceden QR kodla eklersin; mesaj ulaşınca "alındı" bilgisi döner.
+  - Güçlü sarsıntıda "İyi misin?" diye sorar; 10 dakika cevap vermezsen ailene "cevap vermedi" ve son konumun gider.
+  - Yakındaki yardım çağrıları, enkaz altı modu (kurtarıcılar sinyalinden seni bulur), sağlık kartı ve hazırlık tatbikatı.
+  - Taşınan mesajlardan biri internete ulaşan bir telefona gelirse sunucu üzerinden de iletilir.
+  - Köprü'süz yakınlara konumlu SMS ya da WhatsApp, Telegram gibi uygulamalarla paylaşım; 112'yi ara ve AFAD Acil Çağrı düğmeleri.
+- **Şifreli kasa:** Seçtiğin dosyalar parolayla açılan şifreli bir kasada durur; dosya adları bile görünmez. Parmak iziyle ya da telefondan onayla açılabilir; parolayı unutursan kurtarma koduyla açarsın. Kasa kendiliğinden kilitlenir; telefonla bilgisayar arasında kasadan kasaya gönderebilirsin.
+
 ## 1.2.3
 - **Daha hızlı aktarım:** Şifreleme artık telefonun ve bilgisayarın birden çok çekirdeğinde aynı anda yapılıyor; bir parça ağa giderken sonrakiler hazırlanıyor. Özellikle telefondan bilgisayara gönderirken fark edilir. Şifreleme aynı: iki kat, beş katmanlı anahtar.
 - **Açık kaynak lisansları:** Ayarlar → Hakkında'da kullandığımız açık kaynak kütüphaneler ve lisansları.
