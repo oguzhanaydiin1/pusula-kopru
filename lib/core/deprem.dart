@@ -439,7 +439,7 @@ class Deprem extends ChangeNotifier {
   }
 
   /// Yeni bir paket (kendimizden ya da komşudan). true: yeniydi ve kabul edildi.
-  Future<bool> _accept(Map<String, dynamic> p, {bool fromSelf = false, int? hopsSeen}) async {
+  Future<bool> _accept(Map<String, dynamic> p, {bool fromSelf = false, bool viaServer = false}) async {
     final id = p['id'];
     if (id is! String || _store.containsKey(id)) return false;
     if (!fromSelf) {
@@ -587,6 +587,56 @@ class Deprem extends ChangeNotifier {
       case 'paket':
         final p = m['p'];
         if (p is Map) await _accept(Map<String, dynamic>.from(p));
+    }
+  }
+
+  // ---------------------------------------------------------------- internete ulaşınca
+  //
+  // İnterneti olan telefon taşıdığı (başkalarına giden) paketleri sunucudaki alıcı kutularına bırakır
+  // ve kendi kutusundakileri alır. Paketler zaten imzalı ve şifreli; sunucu yalnız saklar.
+
+  /// Sunucu adresi (test için değiştirilebilir)
+  String serverBase = 'https://api.oalabs.dev';
+  final _uploaded = <String>{};
+  bool _syncing = false;
+  DateTime? lastInternetSync;
+
+  /// true: sunucuya ulaşıldı
+  Future<bool> syncInternet({HttpClient? client}) async {
+    if (_syncing || !ready) return false;
+    _syncing = true;
+    final http = client ?? (HttpClient()..connectionTimeout = const Duration(seconds: 8));
+    try {
+      // 1) Bende olan, başkasına giden paketleri bırak
+      for (final p in _store.values.toList()) {
+        final to = p['to'];
+        if (to is! String || to == '*' || to == myKeyId || _uploaded.contains(p['id'])) continue;
+        final req = await http.postUrl(Uri.parse('$serverBase/v1/kopru/deprem/$to')).timeout(const Duration(seconds: 10));
+        req.headers.contentType = ContentType.json;
+        req.write(jsonEncode(p));
+        final res = await req.close().timeout(const Duration(seconds: 10));
+        await res.drain<void>();
+        if (res.statusCode == 200 || res.statusCode == 429) _uploaded.add(p['id'] as String);
+      }
+      // 2) Kendi kutumu al
+      final req = await http.getUrl(Uri.parse('$serverBase/v1/kopru/deprem/$myKeyId')).timeout(const Duration(seconds: 10));
+      final res = await req.close().timeout(const Duration(seconds: 15));
+      final body = await utf8.decodeStream(res);
+      if (res.statusCode != 200) return false;
+      final list = jsonDecode(body);
+      if (list is List) {
+        for (final p in list) {
+          if (p is Map) await _accept(Map<String, dynamic>.from(p), viaServer: true);
+        }
+      }
+      lastInternetSync = DateTime.now();
+      notifyListeners();
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      _syncing = false;
+      if (client == null) http.close(force: true);
     }
   }
 

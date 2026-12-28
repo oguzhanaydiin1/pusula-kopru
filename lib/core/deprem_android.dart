@@ -47,7 +47,17 @@ class DepremCtl implements DepremLink {
     }
     if (d.autoOnShake) await Native.shakeWatch(true);
     if (d.active) await start();
+    // İnternet varsa taşınanları sunucudaki kutulara bırak, kendi kutunu al (dakikada bir, gerekince)
+    // Deprem modu açıkken dakikada bir, kapalıyken (kişi varsa) 15 dakikada bir
+    _net ??= Timer.periodic(const Duration(minutes: 1), (_) {
+      _tick++;
+      if (d.active || (d.contacts.isNotEmpty && _tick % 15 == 0)) d.syncInternet();
+    });
+    unawaited(d.syncInternet());
   }
+
+  Timer? _net;
+  int _tick = 0;
 
   void _onMesh(Map<String, dynamic> m) {
     final id = m['id']?.toString() ?? '';
