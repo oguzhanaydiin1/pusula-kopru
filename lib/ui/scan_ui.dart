@@ -7,6 +7,7 @@ import '../core/native.dart';
 import '../core/node.dart';
 import '../l10n.dart';
 import '../theme.dart';
+import 'direct_ui.dart' show offerDirect;
 import 'kasa_ui.dart' show openKasa;
 import 'mobile.dart' show SendingScreen;
 import 'widgets.dart';
@@ -80,6 +81,8 @@ class _ScanResultScreenState extends State<ScanResultScreen> {
     }
     setState(() => _busy = true);
     final path = await _named();
+    if (!mounted) return;
+    if (!k.allMode) await offerDirect(context, p!, [path]);
     if (!mounted) return;
     final batch = k.allMode ? k.sendFilesAll([path]) : k.sendFiles(p!, [path]);
     Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => SendingScreen(batch: batch)));

@@ -18,6 +18,7 @@ import '../updater.dart';
 import 'extras.dart';
 import 'nearby_ui.dart';
 import 'settings_ui.dart';
+import 'direct_ui.dart' show offerDirect;
 import 'widgets.dart';
 
 /// Bilgisayar ana penceresi (taslaktaki "Bilgisayar — ana pencere").
@@ -89,23 +90,29 @@ class _DesktopHomeState extends State<DesktopHome> {
     if (p == null) return;
     final r = await FilePicker.platform.pickFiles(allowMultiple: true);
     final paths = r?.files.map((f) => f.path).whereType<String>().toList() ?? <String>[];
-    if (paths.isNotEmpty) k.allMode ? k.sendFilesAll(paths) : k.sendFiles(p, paths);
+    if (paths.isEmpty || !mounted) return;
+    await offerDirect(context, p, paths);
+    k.allMode ? k.sendFilesAll(paths) : k.sendFiles(p, paths);
   }
 
-  void _dropped(List<String> paths) {
+  Future<void> _dropped(List<String> paths) async {
     final p = k.selected;
     if (p == null) {
       showSnack(context, L('Önce bir telefon eşleştir'));
       return;
     }
-    if (paths.isNotEmpty) k.allMode ? k.sendFilesAll(paths) : k.sendFiles(p, paths);
+    if (paths.isEmpty) return;
+    await offerDirect(context, p, paths);
+    k.allMode ? k.sendFilesAll(paths) : k.sendFiles(p, paths);
   }
 
   Future<void> _pickFolder() async {
     final p = k.selected;
     if (p == null) return;
     final dir = await FilePicker.platform.getDirectoryPath(dialogTitle: L('Gönderilecek klasör'));
-    if (dir != null) k.allMode ? k.sendFilesAll([dir]) : k.sendFiles(p, [dir]);
+    if (dir == null || !mounted) return;
+    await offerDirect(context, p, [dir]);
+    k.allMode ? k.sendFilesAll([dir]) : k.sendFiles(p, [dir]);
   }
 
   Future<void> _sendText() async {

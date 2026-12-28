@@ -230,6 +230,12 @@ object NativeBridge {
                     result.success(try { app.startActivity(i); true } catch (_: Exception) { false })
                 }
                 "docScan" -> DocScan.start(activityRef?.get(), result)
+                "apStart" -> {
+                    if (!DirectAp.hasPermission(app)) DirectAp.requestPermission(activityRef?.get())
+                    DirectAp.start(app) { m -> main.post { result.success(m) } }
+                }
+                "apStop" -> { DirectAp.stop(); result.success(true) }
+                "apPermission" -> result.success(DirectAp.hasPermission(app))
                 "shareText" -> {
                     // Sistem paylaşma menüsü (WhatsApp, Telegram, e-posta…)
                     val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")

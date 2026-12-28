@@ -523,7 +523,7 @@ class Kopru extends ChangeNotifier {
   }
 
   /// Yanıt gerektiren iletiler: sunucu üzerinden de yanıt beklenir.
-  static const _needsReply = {'kasaHave', 'kasaAnahtar', 'kasaOnay', 'hs', 'mck', 'mlist', 'mthumb', 'mpull', 'notifReply', 'ping', 'locate', 'fileHave', 'flist', 'fpull', 'fdel', 'smsThreads', 'smsThread', 'smsSend'};
+  static const _needsReply = {'dogrudan', 'dogrudanAc', 'kasaHave', 'kasaAnahtar', 'kasaOnay', 'hs', 'mck', 'mlist', 'mthumb', 'mpull', 'notifReply', 'ping', 'locate', 'fileHave', 'flist', 'fpull', 'fdel', 'smsThreads', 'smsThread', 'smsSend'};
 
   /// Bağlantı yolu: arayüzde "Aynı Wi-Fi · doğrudan" ya da "İnternet üzerinden · şifreli"
   bool viaRelay(Peer p) => !p.lanOnline && p.relayOnline;
@@ -642,6 +642,171 @@ class Kopru extends ChangeNotifier {
         await Process.run('reg', ['delete', key, '/v', 'PusulaKopru', '/f']);
       }
     } catch (_) {}
+  }
+
+  // ---------------------------------------------------------------- ağsız doğrudan aktarım
+  //
+  // Telefon ile Windows bilgisayar aynı Wi-Fi'de değilken: telefon yerel bir erişim noktası açar, adı
+  // ve parolası şifreli bağlantıdan bilgisayara gider, bilgisayar `netsh` ile bağlanır. Aktarım bitince
+  // bilgisayar erişim noktasının profilini siler (Windows bilinen ağına kendiliğinden döner), telefon kapatır.
+
+  String? _directPeer;
+  DateTime? _directSince;
+  String? _directSsid;
+  String? _prevProfile;
+  Timer? _directTimer;
+  bool get directActive => _directPeer != null;
+  bool directWith(Peer p) => _directPeer == p.id;
+
+  /// Bu cihazla doğrudan bağlanmak mümkün mü (ve gerekli mi)?
+  bool canDirect(Peer p) {
+    if (p.lanOnline || !p.relayOnline || _directPeer != null) return false;
+    return (Platform.isAndroid && p.platform == 'windows') || (Platform.isWindows && p.isPhone);
+  }
+
+  /// Doğrudan bağlantıyı kur. Hata iletisi ya da null (başarılı: cihaz artık "aynı ağda").
+  Future<String?> startDirect(Peer p) async {
+    if (!canDirect(p)) return p.lanOnline ? null : 'Şu an doğrudan bağlanılamıyor';
+    if (Platform.isAndroid) {
+      final ap = await Native.apStart();
+      if (ap['err'] != null || ap['ssid'] == null) {
+        return switch (ap['err']) {
+          'izin' => 'Yakındaki cihazlar izni gerekiyor. İzin verip tekrar dene.',
+          'paylasim' => 'İnternet paylaşımı açıkken doğrudan bağlantı kurulamıyor. Paylaşımı kapatıp tekrar dene.',
+          _ => 'Telefon erişim noktası açamadı',
+        };
+      }
+      _directPeer = p.id;
+      _directSince = DateTime.now();
+      notifyListeners();
+      final r = await _send(p, {'t': 'dogrudan', 'ssid': ap['ssid'], 'pass': ap['pass'], 'ip': ap['ip']}, replyTimeout: const Duration(seconds: 60));
+      if (r?['ok'] != true) {
+        await _endDirect(notify: false);
+        return 'Bilgisayar telefona bağlanamadı';
+      }
+    } else {
+      _directPeer = p.id;
+      _directSince = DateTime.now();
+      notifyListeners();
+      final r = await _send(p, {'t': 'dogrudanAc'}, replyTimeout: const Duration(seconds: 40));
+      if (r?['ok'] != true || r?['ssid'] == null) {
+        _directPeer = null;
+        notifyListeners();
+        return r?['err'] == 'izin' ? 'Telefonda "Yakındaki cihazlar" izni verilmeli' : 'Telefon erişim noktası açamadı';
+      }
+      final err = await _joinAp(p, r!['ssid'].toString(), r['pass']?.toString() ?? '', r['ip']?.toString());
+      if (err != null) {
+        await _endDirect();
+        return err;
+      }
+    }
+    // Karşı taraf yerel ağda görünene kadar bekle (en fazla 25 sn)
+    for (var i = 0; i < 50 && !p.lanOnline; i++) {
+      await Future.delayed(const Duration(milliseconds: 500));
+    }
+    if (!p.lanOnline) {
+      await _endDirect();
+      return 'Bağlantı kuruldu ama cihaz görünmedi';
+    }
+    _watchDirect();
+    return null;
+  }
+
+  /// Windows: erişim noktasına bağlan. Hata iletisi ya da null.
+  Future<String?> _joinAp(Peer p, String ssid, String pass, String? ip) async {
+    if (!Platform.isWindows || ssid.isEmpty || pass.length < 8) return 'Geçersiz erişim noktası';
+    _directPeer = p.id;
+    _directSince = DateTime.now();
+    notifyListeners();
+    String esc(String v) => v.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+    try {
+      // Şu anki Wi-Fi profili (sonra geri dönmek için; dil bağımsız: "Profile"/"Profil" satırı)
+      final cur = await Process.run('netsh', ['wlan', 'show', 'interfaces']);
+      for (final line in cur.stdout.toString().split('\n')) {
+        final i = line.indexOf(' : ');
+        if (i < 0) continue;
+        final key = line.substring(0, i).trim().toLowerCase();
+        if (key == 'profile' || key == 'profil') _prevProfile = line.substring(i + 3).trim();
+      }
+      final dir = await Directory.systemTemp.createTemp('kopru-ap');
+      final f = File('${dir.path}${Platform.pathSeparator}ap.xml');
+      await f.writeAsString('<?xml version="1.0"?>\n'
+          '<WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1">'
+          '<name>${esc(ssid)}</name><SSIDConfig><SSID><name>${esc(ssid)}</name></SSID></SSIDConfig>'
+          '<connectionType>ESS</connectionType><connectionMode>manual</connectionMode>'
+          '<MSM><security><authEncryption><authentication>WPA2PSK</authentication><encryption>AES</encryption>'
+          '<useOneX>false</useOneX></authEncryption><sharedKey><keyType>passPhrase</keyType><protected>false</protected>'
+          '<keyMaterial>${esc(pass)}</keyMaterial></sharedKey></security></MSM></WLANProfile>');
+      final add = await Process.run('netsh', ['wlan', 'add', 'profile', 'filename=${f.path}', 'user=current']);
+      try {
+        dir.deleteSync(recursive: true); // parola diskte kalmasın
+      } catch (_) {}
+      if (add.exitCode != 0) return 'Bu bilgisayarda Wi-Fi yok ya da kapalı';
+      _directSsid = ssid;
+      final con = await Process.run('netsh', ['wlan', 'connect', 'name=$ssid', 'ssid=$ssid']);
+      if (con.exitCode != 0) return 'Telefonun erişim noktasına bağlanılamadı';
+      // Adres alınana kadar bekle (en fazla 25 sn)
+      final prefix = ip != null && ip.contains('.') ? ip.substring(0, ip.lastIndexOf('.') + 1) : null;
+      for (var i = 0; i < 50; i++) {
+        await Future.delayed(const Duration(milliseconds: 500));
+        final mine = await localAddresses();
+        if (prefix == null ? mine.isNotEmpty : mine.any((a) => a.startsWith(prefix))) break;
+      }
+      if (ip != null) {
+        p.candidates[ip] = p.port;
+        unawaited(_verifyPeer(p));
+      }
+      _announce();
+      _watchDirect();
+      return null;
+    } catch (_) {
+      return 'Telefonun erişim noktasına bağlanılamadı';
+    }
+  }
+
+  /// Aktarım bitince (30 sn boşta) ya da 20 dakika sonra kapat
+  void _watchDirect() {
+    _directTimer?.cancel();
+    var idle = 0;
+    _directTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      final id = _directPeer;
+      if (id == null) {
+        _directTimer?.cancel();
+        return;
+      }
+      final busy = active.any((t) => t.peerId == id);
+      idle = busy ? 0 : idle + 5;
+      final tooLong = _directSince != null && DateTime.now().difference(_directSince!) > const Duration(minutes: 20) && !busy;
+      if (idle >= 30 || tooLong) unawaited(_endDirect());
+    });
+  }
+
+  Future<void> _endDirect({bool notify = true}) async {
+    final id = _directPeer;
+    if (id == null) return;
+    _directTimer?.cancel();
+    final p = peerById(id);
+    if (notify && p != null && p.lanOnline) {
+      try {
+        await _send(p, {'t': 'dogrudanBitti'}).timeout(const Duration(seconds: 3));
+      } catch (_) {}
+    }
+    _directPeer = null;
+    _directSince = null;
+    if (Platform.isAndroid) await Native.apStop();
+    if (Platform.isWindows && _directSsid != null) {
+      final ssid = _directSsid!;
+      _directSsid = null;
+      try {
+        await Process.run('netsh', ['wlan', 'delete', 'profile', 'name=$ssid']);
+        final prev = _prevProfile;
+        if (prev != null && prev.isNotEmpty && prev != ssid) await Process.run('netsh', ['wlan', 'connect', 'name=$prev']);
+      } catch (_) {}
+      _prevProfile = null;
+    }
+    if (p != null) p.lanOnline = false;
+    notifyListeners();
+    Future.delayed(const Duration(seconds: 4), _announce);
   }
 
   /// Gezgin'deki sağ tık menüsü: "Pusula Köprü ile gönder ›" ve altında cihazlar, Hepsine gönder,
@@ -1130,6 +1295,24 @@ class Kopru extends ChangeNotifier {
         return null;
       case 'fileHave':
         return {'chunks': await _haveChunks(peer, m['id']?.toString() ?? '', (m['size'] as num?)?.toInt() ?? -1)};
+      case 'dogrudanAc':
+        // Bilgisayar ağsız doğrudan aktarım istiyor: erişim noktasını aç, adını ve parolasını ver
+        if (!_paired(peer) || !Platform.isAndroid) return {'ok': false};
+        final ap = await Native.apStart();
+        if (ap['err'] != null || ap['ssid'] == null) return {'ok': false, 'err': ap['err'] ?? 'acilmadi'};
+        _directPeer = peer.id;
+        _directSince = DateTime.now();
+        _watchDirect();
+        notifyListeners();
+        return {'ok': true, 'ssid': ap['ssid'], 'pass': ap['pass'], 'ip': ap['ip']};
+      case 'dogrudan':
+        // Telefon erişim noktası açtı: bilgisayar ona bağlansın
+        if (!_paired(peer) || !Platform.isWindows) return {'ok': false};
+        final err = await _joinAp(peer, m['ssid']?.toString() ?? '', m['pass']?.toString() ?? '', m['ip']?.toString());
+        return {'ok': err == null, if (err != null) 'err': err};
+      case 'dogrudanBitti':
+        if (_directPeer == peer.id) await _endDirect(notify: false);
+        return null;
       case 'kasaAnahtar':
         // Bilgisayar "telefondan onayla"yı kuruyor: anahtarı bu telefonun güvenli deposunda tut
         if (!_paired(peer) || m['anahtar'] is! String) return {'ok': false};

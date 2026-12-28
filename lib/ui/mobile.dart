@@ -20,6 +20,7 @@ import 'extras.dart';
 import 'nearby_ui.dart';
 import 'deprem_ui.dart';
 import 'kasa_ui.dart';
+import 'direct_ui.dart' show offerDirect;
 import 'scan_ui.dart' show openScan;
 import 'settings_ui.dart';
 import 'widgets.dart';
@@ -194,12 +195,16 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
       final r = await FilePicker.platform.pickFiles(allowMultiple: true);
       final paths = r?.files.map((f) => f.path).whereType<String>().toList() ?? <String>[];
       if (paths.isEmpty || !mounted) return;
+      await offerDirect(context, p, paths);
+      if (!mounted) return;
       final batch = k.allMode ? k.sendFilesAll(paths) : k.sendFiles(p, paths);
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => SendingScreen(batch: batch)));
       return;
     }
     final files = (s['files'] as List?)?.map((e) => e.toString()).toList() ?? <String>[];
     if (files.isNotEmpty) {
+      await offerDirect(context, p, files);
+      if (!mounted) return;
       final batch = k.allMode ? k.sendFilesAll(files) : k.sendFiles(p, files);
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => SendingScreen(batch: batch, title: L('Paylaş menüsünden'))));
       return;
@@ -277,6 +282,8 @@ class _HomeTab extends StatelessWidget {
     final paths = r?.files.map((f) => f.path).whereType<String>().toList() ?? <String>[];
     if (paths.isEmpty || !context.mounted) return;
     final k = Kopru.i;
+    await offerDirect(context, p, paths);
+    if (!context.mounted) return;
     final batch = k.allMode ? k.sendFilesAll(paths) : k.sendFiles(p, paths);
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => SendingScreen(batch: batch)));
   }

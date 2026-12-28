@@ -224,6 +224,13 @@ class Native {
     final r = await _call<Map>('docScan');
     return r == null ? {'err': 'yok'} : Map<String, dynamic>.from(r);
   }
+  /// Ağsız doğrudan aktarım için yerel erişim noktası: {'ssid','pass','ip'} ya da {'err'}
+  static Future<Map<String, dynamic>> apStart() async {
+    final r = await _call<Map>('apStart');
+    return r == null ? {'err': 'yok'} : Map<String, dynamic>.from(r);
+  }
+  static Future<void> apStop() async => _call('apStop');
+  static Future<bool> apPermission() async => (await _call<bool>('apPermission')) ?? false;
   static Future<bool> dial(String tel) async => (await _call<bool>('dial', {'tel': tel})) ?? false;
   /// Yüklüyse açar ('app'), değilse mağazada arar ('store'); olmazsa ''
   static Future<String> openApp(List<String> pkgs, String search) async => (await _call<String>('openApp', {'pkgs': pkgs, 'search': search})) ?? '';
