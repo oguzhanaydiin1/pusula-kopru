@@ -93,7 +93,7 @@ object KasaBio {
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) {
                     try {
-                        val c = r.cryptoObject.cipher
+                        val c = r.cryptoObject.cipher!!
                         val out = if (encrypt) c.iv + c.doFinal(data) else c.doFinal(data, 12, data.size - 12)
                         done(out, null)
                     } catch (_: Exception) {
