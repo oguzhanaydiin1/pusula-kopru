@@ -186,6 +186,10 @@ jobs:
           cek tel-deprem-hazirlik deprem-hazirlik 1
           cek tel-deprem-sms deprem-sms 1
           cek tel-ayar-kasa ayar-kasa 1
+          cek tel-emanet emanet 1
+          cek tel-emanet-soru emanet-soru 1
+          cek tel-tara-sonuc tara-sonuc 1
+          cek tel-dogrudan dogrudan 1
           cek masa-ayar-kasa ayar-kasa 0
           for f in ekran/*.png; do convert "$f" -trim +repage "$f" || true; done
           ls -la ekran

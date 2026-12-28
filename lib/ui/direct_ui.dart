@@ -31,7 +31,7 @@ Future<void> offerDirect(BuildContext context, Peer p, List<String> paths) async
   final go = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
-    builder: (c) => _DirectSheet(peer: p, size: size),
+    builder: (c) => DirectSheet(peerName: p.name, size: size),
   );
   if (go != true || !context.mounted) return;
   showSnack(context, L('Doğrudan bağlanılıyor…'));
@@ -45,9 +45,9 @@ String _mins(double seconds) {
   return L('~{0} dk', [(seconds / 60).round()]);
 }
 
-class _DirectSheet extends StatelessWidget {
-  const _DirectSheet({required this.peer, required this.size});
-  final Peer peer;
+class DirectSheet extends StatelessWidget {
+  const DirectSheet({super.key, required this.peerName, required this.size});
+  final String peerName;
   final int size;
 
   @override
@@ -77,7 +77,7 @@ class _DirectSheet extends StatelessWidget {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(L('Aynı Wi-Fi\'de değilsiniz'), style: oaDisplay(20)),
           SizedBox(height: 8),
-          Text(L('{0} internet üzerinden gider ama yavaş olur ve verini harcar. {1} yakındaysa aradaki ağı atlayıp doğrudan bağlanabiliriz.', [sizeText, peer.name]),
+          Text(L('{0} internet üzerinden gider ama yavaş olur ve verini harcar. {1} yakındaysa aradaki ağı atlayıp doğrudan bağlanabiliriz.', [sizeText, peerName]),
               style: oaBody(14, color: OA.text2, height: 1.5)),
           SizedBox(height: 14),
           Row(children: [

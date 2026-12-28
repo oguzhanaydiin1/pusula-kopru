@@ -14,6 +14,10 @@ import 'ui/mobile.dart';
 import 'ui/settings_ui.dart';
 import 'ui/kasa_ui.dart';
 import 'ui/deprem_ui.dart';
+import 'ui/direct_ui.dart' show DirectSheet;
+import 'ui/emanet_ui.dart' show EmanetScreen, EmanetAskScreen;
+import 'ui/scan_ui.dart' show ScanResultScreen;
+import 'core/emanet.dart' show EmanetOut;
 import 'core/lisanslar.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -55,6 +59,12 @@ Future<void> main(List<String> args) async {
         'deprem-kurtarici': () => const DepremRescuerScreen(),
         'deprem-hazirlik': () => const DepremPrepScreen(),
         'deprem-sms': () => const DepremShareScreen(),
+        'emanet': () => const EmanetScreen(),
+        'emanet-soru': () => EmanetAskScreen(
+            out: EmanetOut(id: 'ornek', peerId: 'x', peerName: 'Ayşe', count: 3, size: 4300000, days: 180,
+                created: DateTime.now().subtract(const Duration(days: 165)), lastPing: DateTime.now().subtract(const Duration(days: 165)))),
+        'tara-sonuc': () => const ScanResultScreen(path: '/tmp/ornek.pdf', pages: 2),
+        'dogrudan': () => const Scaffold(body: Align(alignment: Alignment.bottomCenter, child: Material(child: DirectSheet(peerName: 'OFIS-PC', size: 3800 * 1024 * 1024)))),
       };
       if (dep.containsKey(shot)) {
         nav.push(MaterialPageRoute(builder: (_) => dep[shot]!()));
