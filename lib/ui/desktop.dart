@@ -17,7 +17,6 @@ import '../theme.dart';
 import '../updater.dart';
 import 'extras.dart';
 import 'nearby_ui.dart';
-import 'kasa_ui.dart' show openKasa;
 import 'settings_ui.dart';
 import 'widgets.dart';
 
@@ -304,12 +303,6 @@ class _DesktopHomeState extends State<DesktopHome> {
             dot: sel.linkProblem != null ? OA.amber : (online ? OA.green : OA.faint),
           ),
         SizedBox(width: 12),
-        _RoundIconButton(
-          icon: Icons.lock_outline,
-          tooltip: L('Kasa'),
-          onPressed: () => openKasa(context),
-        ),
-        SizedBox(width: 8),
         _RoundIconButton(
           icon: Icons.settings_outlined,
           tooltip: L('Ayarlar'),

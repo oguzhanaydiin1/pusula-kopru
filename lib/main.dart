@@ -57,6 +57,8 @@ Future<void> main(List<String> args) async {
         nav.push(MaterialPageRoute(builder: (_) => dep[shot]!()));
       } else if (shot == 'kasa') {
         nav.push(MaterialPageRoute(builder: (_) => const KasaScreen()));
+      } else if (shot.startsWith('ayar-')) {
+        nav.push(MaterialPageRoute(builder: (_) => SettingsView(initial: shot.substring(5))));
       } else if (shot == 'lisans') {
         showLicensePage(context: nav.context, applicationName: 'Pusula Köprü');
       } else {

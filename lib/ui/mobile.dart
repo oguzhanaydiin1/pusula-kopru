@@ -393,8 +393,6 @@ class _HomeTab extends StatelessWidget {
             ]),
             SizedBox(height: 18),
             if (p == null) ..._empty(context) else ..._content(context, p),
-            SizedBox(height: 16),
-            const ToolsRow(),
           ],
         );
       },
@@ -1020,56 +1018,6 @@ class SendingScreen extends StatelessWidget {
           },
         ),
       ),
-    );
-  }
-}
-
-
-
-
-/// Ana sayfanın altındaki araçlar: Kasa ve Deprem modu
-class ToolsRow extends StatelessWidget {
-  const ToolsRow({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: Listenable.merge([Kasa.i, Deprem.i]),
-      builder: (context, _) => Row(children: [
-        Expanded(
-          child: OACard(
-            padding: EdgeInsets.all(16),
-            onTap: () => openDeprem(context),
-            child: Row(children: [
-              IconBox(Icons.monitor_heart_outlined, size: 40, radius: 12, color: Deprem.i.active ? Color(0xFFF0A49E) : OA.amber),
-              SizedBox(width: 12),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(L('Deprem modu'), maxLines: 1, overflow: TextOverflow.ellipsis, style: oaBody(15, weight: FontWeight.w600)),
-                  Text(depremStatus(), maxLines: 1, overflow: TextOverflow.ellipsis, style: oaBody(13, color: OA.muted)),
-                ]),
-              ),
-            ]),
-          ),
-        ),
-        SizedBox(width: 12),
-        Expanded(
-          child: OACard(
-            padding: EdgeInsets.all(16),
-            onTap: () => openKasa(context),
-            child: Row(children: [
-              IconBox(Icons.lock_outline, size: 40, radius: 12),
-              SizedBox(width: 12),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(L('Kasa'), style: oaBody(15, weight: FontWeight.w600)),
-                  Text(kasaStatus(), maxLines: 1, overflow: TextOverflow.ellipsis, style: oaBody(13, color: OA.muted)),
-                ]),
-              ),
-            ]),
-          ),
-        ),
-      ]),
     );
   }
 }
