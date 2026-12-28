@@ -51,6 +51,7 @@ Future<void> main(List<String> args) async {
         'deprem-enkaz': () => const DepremRubbleScreen(),
         'deprem-kurtarici': () => const DepremRescuerScreen(),
         'deprem-hazirlik': () => const DepremPrepScreen(),
+        'deprem-sms': () => const DepremShareScreen(),
       };
       if (dep.containsKey(shot)) {
         nav.push(MaterialPageRoute(builder: (_) => dep[shot]!()));

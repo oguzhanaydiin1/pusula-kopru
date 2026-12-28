@@ -222,9 +222,42 @@ object NativeBridge {
                     // Mesaj uygulamasını hazır metinle aç (izin gerekmez; kullanıcı kendisi gönderir)
                     val to = call.argument<String>("to") ?: ""
                     val body = call.argument<String>("body") ?: ""
-                    val i = android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:" + android.net.Uri.encode(to)))
+                    // Birden çok alıcı: numaralar ";" ile (Samsung mesajları "," bekler)
+                    val sep = if (android.os.Build.MANUFACTURER.equals("samsung", true)) "," else ";"
+                    val nums = to.split(';', ',').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(sep) { android.net.Uri.encode(it, "+") }
+                    val i = android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:$nums"))
                         .putExtra("sms_body", body).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                     result.success(try { app.startActivity(i); true } catch (_: Exception) { false })
+                }
+                "shareText" -> {
+                    // Sistem paylaşma menüsü (WhatsApp, Telegram, e-posta…)
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(android.content.Intent.EXTRA_TEXT, call.argument<String>("text") ?: "")
+                    val ch = android.content.Intent.createChooser(send, call.argument<String>("title") ?: "")
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    result.success(try { app.startActivity(ch); true } catch (_: Exception) { false })
+                }
+                "dial" -> {
+                    // Arama ekranını numarayla aç (izin gerekmez; aramayı kullanıcı başlatır)
+                    val i = android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + (call.argument<String>("tel") ?: "112")))
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    result.success(try { app.startActivity(i); true } catch (_: Exception) { false })
+                }
+                "openApp" -> {
+                    // Yüklüyse uygulamayı aç, değilse mağazada ara
+                    val pm = app.packageManager
+                    val pkgs = call.argument<List<String>>("pkgs") ?: emptyList()
+                    val launch = pkgs.firstNotNullOfOrNull { p -> try { pm.getLaunchIntentForPackage(p) } catch (_: Exception) { null } }
+                    val i = launch ?: android.content.Intent(android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse("market://search?q=" + android.net.Uri.encode(call.argument<String>("search") ?: "")))
+                    i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    result.success(try { app.startActivity(i); if (launch != null) "app" else "store" } catch (_: Exception) {
+                        try {
+                            app.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse("https://play.google.com/store/search?c=apps&q=" + android.net.Uri.encode(call.argument<String>("search") ?: "")))
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); "store"
+                        } catch (_: Exception) { "" }
+                    })
                 }
                 "btAvailable" -> result.success(NearbyConn.available(app))
                 "btPermission" -> result.success(NearbyConn.hasPermission(app))

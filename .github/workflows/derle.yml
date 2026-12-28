@@ -184,6 +184,7 @@ jobs:
           cek tel-deprem-enkaz deprem-enkaz 1
           cek tel-deprem-kurtarici deprem-kurtarici 1
           cek tel-deprem-hazirlik deprem-hazirlik 1
+          cek tel-deprem-sms deprem-sms 1
           for f in ekran/*.png; do convert "$f" -trim +repage "$f" || true; done
           ls -la ekran
           # Günlüğe de yaz (yapıt indirilemeyen ortamlardan okunabilsin)

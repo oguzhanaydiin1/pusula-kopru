@@ -198,12 +198,12 @@ class _DepremScreenState extends State<DepremScreen> {
                     () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DepremRubbleScreen()))),
                 _tile(Icons.medical_information_outlined, L('Sağlık kartı'), d.health.isEmpty ? L('Doldurulmadı') : L('Hazır'),
                     () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DepremHealthScreen()))),
-                _tile(Icons.sms_outlined, L('SMS ile de bildir'), L('Köprü\'süz aile için'), () async {
-                  final ok = await Native.smsCompose('', d.smsText());
-                  if (!ok && context.mounted) showSnack(context, L('Mesaj uygulaması açılamadı'));
-                }),
+                _tile(Icons.sms_outlined, L('SMS ve paylaş'), d.smsPeople.isEmpty ? L('Köprü\'süz aile için') : L('{0} numara', [d.smsPeople.length]),
+                    () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DepremShareScreen()))),
               ],
             ),
+            SizedBox(height: 16),
+            const DepremOfficialCard(),
             SizedBox(height: 16),
             OACard(
               padding: EdgeInsets.all(14),
@@ -470,6 +470,8 @@ class _DepremHelpScreenState extends State<DepremHelpScreen> {
           SizedBox(height: 8),
           Text(L('Acil durum kişilerine ve yakındakilere gider. Şebeke gelince 112\'yi de ara.'),
               textAlign: TextAlign.center, style: oaBody(12.5, color: OA.muted)),
+          SizedBox(height: 16),
+          const DepremOfficialCard(),
         ]),
       ),
     );
@@ -1237,4 +1239,224 @@ String depremStatus() {
   if (d.active) return L('Açık · {0} telefon yakında', [d.nearby]);
   if (d.contacts.isEmpty) return L('Hazırlan');
   return L('Hazır · {0} kişi', [d.contacts.length]);
+}
+
+
+// ---------------------------------------------------------------------------- 112 / AFAD
+
+/// Resmi kanallar: 112'yi ara, AFAD Acil Çağrı'yı aç
+class DepremOfficialCard extends StatelessWidget {
+  const DepremOfficialCard({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return OACard(
+      padding: EdgeInsets.all(14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(L('Resmi yardım'), style: oaBody(15, weight: FontWeight.w700)),
+        SizedBox(height: 4),
+        Text(L('Köprü ailene ve yakındakilere ulaşır; kurtarma ekiplerine ulaşmak için 112\'yi de ara.'),
+            style: oaBody(12.5, color: OA.muted, height: 1.45)),
+        SizedBox(height: 12),
+        Row(children: [
+          Expanded(
+            child: FilledButton.icon(
+              onPressed: () async {
+                final ok = await Native.dial('112');
+                if (!ok && context.mounted) showSnack(context, L('Arama ekranı açılamadı'));
+              },
+              style: FilledButton.styleFrom(backgroundColor: _red, foregroundColor: Colors.white, minimumSize: Size(0, 50)),
+              icon: Icon(Icons.call),
+              label: Text(L('112\'yi ara'), style: TextStyle(fontWeight: FontWeight.w700)),
+            ),
+          ),
+          SizedBox(width: 10),
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: () async {
+                final r = await Native.openApp(const [], 'AFAD Acil Çağrı');
+                if (r.isEmpty && context.mounted) showSnack(context, L('Mağaza açılamadı'));
+              },
+              style: OutlinedButton.styleFrom(minimumSize: Size(0, 50)),
+              icon: Icon(Icons.shield_outlined),
+              label: Text(L('AFAD Acil Çağrı'), maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ),
+        ]),
+      ]),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------- SMS ve paylaş
+
+class DepremShareScreen extends StatefulWidget {
+  const DepremShareScreen({super.key});
+
+  @override
+  State<DepremShareScreen> createState() => _DepremShareScreenState();
+}
+
+class _DepremShareScreenState extends State<DepremShareScreen> {
+  final d = Deprem.i;
+  String? _status; // null = son bildirdiğim
+  bool _locating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    d.addListener(_up);
+    _status = d.myStatus == 'yardim' || d.myStatus == 'iyi' ? d.myStatus : 'iyi';
+    // Konum eskiyse tazele (GPS internetsiz de çalışır)
+    if (d.myLocAt == null || DateTime.now().difference(d.myLocAt!).inMinutes > 10) _refreshLoc();
+  }
+
+  @override
+  void dispose() {
+    d.removeListener(_up);
+    super.dispose();
+  }
+
+  void _up() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _refreshLoc() async {
+    setState(() => _locating = true);
+    final l = await _location();
+    if (l != null) d.rememberLocation(l);
+    if (mounted) setState(() => _locating = false);
+  }
+
+  Future<void> _add() async {
+    final n = TextEditingController(), t = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(L('Numara ekle')),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: n, textCapitalization: TextCapitalization.words, decoration: InputDecoration(labelText: L('Ad'), hintText: L('Örn. Annem'))),
+          SizedBox(height: 8),
+          TextField(controller: t, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: L('Telefon numarası'), hintText: '05xx xxx xx xx')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(L('Vazgeç'))),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(L('Ekle'))),
+        ],
+      ),
+    );
+    if (ok == true) {
+      final digits = t.text.replaceAll(RegExp(r'[^0-9+]'), '');
+      if (digits.length < 7) {
+        if (mounted) showSnack(context, L('Geçerli bir numara yaz'));
+        return;
+      }
+      await d.addSmsPerson(n.text, t.text);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = d.smsText(status: _status);
+    final acc = d.myLocAcc;
+    return Scaffold(
+      appBar: AppBar(title: Text(L('SMS ve paylaş'))),
+      body: SafeArea(
+        child: ListView(padding: EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+          Text(L('Köprü\'sü olmayan yakınlarına da haber ver. SMS çoğu zaman internet yokken de gider; mesajı sen gönderirsin.'),
+              style: oaBody(13.5, color: OA.text2, height: 1.5)),
+          SizedBox(height: 14),
+          SegmentedButton<String>(
+            segments: [
+              ButtonSegment(value: 'iyi', label: Text(L('İyiyim')), icon: Icon(Icons.check_circle_outline)),
+              ButtonSegment(value: 'yardim', label: Text(L('Yardım lazım')), icon: Icon(Icons.sos)),
+              ButtonSegment(value: 'konum', label: Text(L('Konumum')), icon: Icon(Icons.location_on_outlined)),
+            ],
+            selected: {_status ?? 'iyi'},
+            onSelectionChanged: (v) => setState(() => _status = v.first),
+          ),
+          SizedBox(height: 12),
+          OACard(
+            padding: EdgeInsets.all(14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(L('Gidecek mesaj'), style: oaBody(12.5, color: OA.muted, weight: FontWeight.w600)),
+              SizedBox(height: 6),
+              SelectableText(text, style: oaBody(14.5, height: 1.45)),
+              SizedBox(height: 10),
+              Row(children: [
+                Icon(Icons.my_location, size: 18, color: d.myLoc != null ? _green : OA.muted),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _locating
+                        ? L('Konum alınıyor… (açık havada daha hızlı)')
+                        : d.myLoc == null
+                            ? L('Konum yok; mesaj konumsuz gider')
+                            : L('Konum eklendi{0}', [acc != null ? ' (±$acc m)' : '']),
+                    style: oaBody(12.5, color: OA.text2),
+                  ),
+                ),
+                TextButton(onPressed: _locating ? null : _refreshLoc, child: Text(L('Yenile'))),
+              ]),
+            ]),
+          ),
+          SizedBox(height: 18),
+          Row(children: [
+            Expanded(child: Text(L('SMS ile haber verilecekler'), style: oaBody(16, weight: FontWeight.w700))),
+            TextButton.icon(onPressed: _add, icon: Icon(Icons.add, size: 18), label: Text(L('Numara ekle'))),
+          ]),
+          if (d.smsPeople.isEmpty)
+            OACard(
+              padding: EdgeInsets.all(14),
+              child: Text(L('Numara eklersen tek dokunuşla hepsine aynı mesaj hazırlanır. Eklemezsen alıcıyı mesaj uygulamasında seçersin.'),
+                  style: oaBody(13, color: OA.text2, height: 1.45)),
+            )
+          else
+            OACard(
+              padding: EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+              child: Column(children: [
+                for (var i = 0; i < d.smsPeople.length; i++) ...[
+                  if (i > 0) Divider(height: 1, color: OA.line),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.person_outline, color: OA.text2),
+                    title: Text(d.smsPeople[i]['n'] ?? '', style: oaBody(15, weight: FontWeight.w600)),
+                    subtitle: Text(d.smsPeople[i]['tel'] ?? '', style: oaBody(12.5, color: OA.muted)),
+                    trailing: IconButton(
+                      tooltip: L('Kaldır'),
+                      icon: Icon(Icons.close, color: OA.muted),
+                      onPressed: () => d.removeSmsPerson(d.smsPeople[i]['tel']!),
+                    ),
+                  ),
+                ],
+              ]),
+            ),
+          SizedBox(height: 18),
+          FilledButton.icon(
+            onPressed: () async {
+              final ok = await Native.smsCompose(d.smsNumbers.join(';'), text);
+              if (!ok && context.mounted) showSnack(context, L('Mesaj uygulaması açılamadı'));
+            },
+            style: FilledButton.styleFrom(minimumSize: Size(0, 54)),
+            icon: Icon(Icons.sms_outlined),
+            label: Text(d.smsPeople.isEmpty ? L('SMS hazırla') : L('{0} kişiye SMS hazırla', [d.smsPeople.length]),
+                style: TextStyle(fontWeight: FontWeight.w700)),
+          ),
+          SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: () async {
+              final ok = await Native.shareText(text, L('Durumunu paylaş'));
+              if (!ok && context.mounted) showSnack(context, L('Paylaşım açılamadı'));
+            },
+            style: OutlinedButton.styleFrom(minimumSize: Size(0, 50)),
+            icon: Icon(Icons.share_outlined),
+            label: Text(L('WhatsApp, Telegram veya başka uygulamayla paylaş')),
+          ),
+          SizedBox(height: 8),
+          Text(L('Paylaşım için o uygulamanın internete ihtiyacı var. Konum bağlantısı, internet gelince haritada açılır; koordinatlar mesajda da yazar.'),
+              textAlign: TextAlign.center, style: oaBody(12, color: OA.muted, height: 1.45)),
+        ]),
+      ),
+    );
+  }
 }

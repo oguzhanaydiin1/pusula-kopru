@@ -218,6 +218,10 @@ class Native {
   static Future<bool> meshScan(bool on) async => (await _call<bool>('meshScan', {'on': on})) ?? false;
   static Future<void> shakeWatch(bool on) => _call('shakeWatch', {'on': on});
   static Future<bool> smsCompose(String to, String body) async => (await _call<bool>('smsCompose', {'to': to, 'body': body})) ?? false;
+  static Future<bool> shareText(String text, String title) async => (await _call<bool>('shareText', {'text': text, 'title': title})) ?? false;
+  static Future<bool> dial(String tel) async => (await _call<bool>('dial', {'tel': tel})) ?? false;
+  /// Yüklüyse açar ('app'), değilse mağazada arar ('store'); olmazsa ''
+  static Future<String> openApp(List<String> pkgs, String search) async => (await _call<String>('openApp', {'pkgs': pkgs, 'search': search})) ?? '';
 
   /// Ana ekran widget'ının gösterdiği durum.
   static Future<void> widgetState(String title, String sub, bool on) =>

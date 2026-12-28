@@ -164,6 +164,12 @@ class Deprem extends ChangeNotifier {
 
   /// Son durumum
   String? myStatus;
+  /// Köprü'süz yakınlar: SMS ile haber verilecek (ad, numara)
+  final List<Map<String, String>> smsPeople = [];
+  /// Son bilinen konum [enlem, boylam], doğruluk (m) ve zamanı
+  List<double>? myLoc;
+  int? myLocAcc;
+  DateTime? myLocAt;
   DateTime? myStatusAt;
 
   /// Olaylar (arayüz/bildirim için): ('durum', kişi) · ('cagri', çağrı) · ('alindi', kişi)
@@ -212,6 +218,11 @@ class Deprem extends ChangeNotifier {
         myStatus = m['ms'] as String?;
         myStatusAt = m['msa'] == null ? null : DateTime.fromMillisecondsSinceEpoch((m['msa'] as num).toInt());
         active = m['on'] == true;
+        smsPeople.addAll(((m['sp'] as List?) ?? const []).map((e) => Map<String, String>.from((e as Map).map((k, v) => MapEntry('$k', '$v')))));
+        final ml = m['ml'] as List?;
+        if (ml != null && ml.length == 2) myLoc = [(ml[0] as num).toDouble(), (ml[1] as num).toDouble()];
+        myLocAcc = (m['mla'] as num?)?.toInt();
+        myLocAt = m['mlt'] == null ? null : DateTime.fromMillisecondsSinceEpoch((m['mlt'] as num).toInt());
       }
       final pf = await _file('paketler.json');
       if (pf.existsSync()) {
@@ -247,6 +258,10 @@ class Deprem extends ChangeNotifier {
       if (myStatus != null) 'ms': myStatus,
       if (myStatusAt != null) 'msa': myStatusAt!.millisecondsSinceEpoch,
       'on': active,
+      if (smsPeople.isNotEmpty) 'sp': smsPeople,
+      if (myLoc != null) 'ml': myLoc,
+      if (myLocAcc != null) 'mla': myLocAcc,
+      if (myLocAt != null) 'mlt': myLocAt!.millisecondsSinceEpoch,
     }));
     final pf = await _file('paketler.json');
     await pf.writeAsString(jsonEncode(_store.values.toList()));
@@ -390,6 +405,7 @@ class Deprem extends ChangeNotifier {
       await _accept(await _make('cagri', '*', pub), fromSelf: true);
     }
     if (!test) {
+      rememberLocation(detail);
       myStatus = status;
       myStatusAt = DateTime.now();
     }
@@ -640,11 +656,60 @@ class Deprem extends ChangeNotifier {
     }
   }
 
-  /// SMS için kısa metin (Köprü'süz aileye; kullanıcı kendi mesaj uygulamasından gönderir)
-  String smsText() {
-    final at = myStatusAt ?? DateTime.now();
-    final hh = '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
-    return myStatus == 'yardim' ? '$myName YARDIM LAZIM ($hh). Pusula Köprü deprem modu.' : '$myName iyi ($hh). Pusula Köprü deprem modu.';
+  /// Konumu hatırla ({'konum': [enlem, boylam], 'dogruluk': m} biçiminde)
+  void rememberLocation(Map<String, dynamic>? d) {
+    final k = d?['konum'];
+    if (k is! List || k.length != 2) return;
+    myLoc = [(k[0] as num).toDouble(), (k[1] as num).toDouble()];
+    myLocAcc = (d?['dogruluk'] as num?)?.toInt();
+    myLocAt = DateTime.now();
+    _save();
+    notifyListeners();
+  }
+
+  Future<void> addSmsPerson(String name, String phone) async {
+    final tel = phone.replaceAll(RegExp(r'[^0-9+]'), '');
+    if (tel.length < 7) return;
+    smsPeople.removeWhere((p) => p['tel'] == tel);
+    smsPeople.add({'n': name.trim().isEmpty ? tel : name.trim(), 'tel': tel});
+    _save();
+    notifyListeners();
+  }
+
+  Future<void> removeSmsPerson(String phone) async {
+    smsPeople.removeWhere((p) => p['tel'] == phone);
+    _save();
+    notifyListeners();
+  }
+
+  /// SMS alıcıları (mesaj uygulamasına tek seferde)
+  List<String> get smsNumbers => [for (final p in smsPeople) p['tel']!];
+
+  /// Haritada açılan konum bağlantısı (internet gelince açılır; koordinatlar metinde de durur)
+  String? get mapLink {
+    final l = myLoc;
+    if (l == null) return null;
+    String f(double v) => v.toStringAsFixed(5);
+    return 'https://maps.google.com/?q=${f(l[0])},${f(l[1])}';
+  }
+
+  /// SMS / paylaşım metni (Köprü'süz aileye; kullanıcı kendi mesaj uygulamasından gönderir)
+  String smsText({String? status}) {
+    final st = status ?? myStatus;
+    final at = (status == null ? myStatusAt : null) ?? DateTime.now();
+    String two(int v) => v.toString().padLeft(2, '0');
+    final hh = '${two(at.hour)}:${two(at.minute)}';
+    final head = switch (st) {
+      'yardim' => '$myName: YARDIM LAZIM ($hh).',
+      'iyi' => '$myName: İyiyim ($hh).',
+      _ => '$myName: Konumum ($hh).',
+    };
+    final link = mapLink;
+    final loc = link == null
+        ? ''
+        : ' Konum: $link${myLocAcc != null ? ' (±$myLocAcc m)' : ''}'
+            '${myLocAt != null && DateTime.now().difference(myLocAt!).inMinutes > 30 ? ' ${two(myLocAt!.hour)}:${two(myLocAt!.minute)} itibarıyla' : ''}.';
+    return '$head$loc Pusula Köprü deprem modu.';
   }
 
   /// Bütün deprem verisini sil (kayıp modu)
@@ -654,6 +719,10 @@ class Deprem extends ChangeNotifier {
     _store.clear();
     health = {};
     myStatus = null;
+    smsPeople.clear();
+    myLoc = null;
+    myLocAcc = null;
+    myLocAt = null;
     active = false;
     try {
       final f = await _file('durum.json');
