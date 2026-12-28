@@ -193,6 +193,22 @@ object NativeBridge {
                     val name = call.argument<String>("name") ?: "dosya"
                     bg(result) { MediaAccess.copy(app, id, name) }
                 }
+                "bioAvailable" -> result.success(KasaBio.available(app))
+                "bioRemove" -> { KasaBio.remove(); result.success(true) }
+                "bioWrap", "bioUnwrap" -> {
+                    val enc = call.method == "bioWrap"
+                    var once = false
+                    KasaBio.run(
+                        activityRef?.get(), enc, call.argument<ByteArray>("b") ?: ByteArray(0),
+                        t(app, "Kasayı aç", "Open vault"), t(app, "Parola kullan", "Use password"),
+                    ) { out, err ->
+                        main.post {
+                            if (once) return@post
+                            once = true
+                            result.success(if (out != null) mapOf("b" to out) else mapOf("e" to (err ?: "iptal")))
+                        }
+                    }
+                }
                 "meshStart" -> DepremMesh.start(app, call.argument<String>("name") ?: "K") { main.post { result.success(it) } }
                 "meshStop" -> { DepremMesh.stop(app); result.success(true) }
                 "meshSend" -> {

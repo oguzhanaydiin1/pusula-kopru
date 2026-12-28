@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'crypto.dart';
 import 'crypto_pool.dart';
+import 'native.dart';
 
 // ============================================================================ Şifreli kasa
 //
@@ -241,6 +242,55 @@ class Kasa extends ChangeNotifier {
     _head = head;
   }
 
+  // ---------------------------------------------------------------- parmak izi (Android)
+
+  bool get bioOn => _head?['bio'] is String;
+
+  /// Parmak iziyle açmayı aç: kasa anahtarı Keystore'daki donanım anahtarıyla sarılır. Hata iletisi ya da null.
+  Future<String?> enableBio() async {
+    _need();
+    if (!await Native.bioAvailable()) return 'Bu telefonda parmak izi ya da yüz tanıma kurulu değil';
+    final (blob, err) = await Native.bio(true, _vmk!);
+    if (blob == null) return err == 'iptal' ? null : 'Parmak izi açılamadı';
+    final head = Map<String, dynamic>.from(_head!)..['bio'] = b64u(blob);
+    await _writeAtomic(_headFile(await _root()), utf8.encode(jsonEncode(head)));
+    _head = head;
+    notifyListeners();
+    return null;
+  }
+
+  Future<void> disableBio() async {
+    final head = Map<String, dynamic>.from(_head!)..remove('bio');
+    await _writeAtomic(_headFile(await _root()), utf8.encode(jsonEncode(head)));
+    _head = head;
+    await Native.bioRemove();
+    notifyListeners();
+  }
+
+  /// Parmak iziyle aç. Hata iletisi ya da null (iptal de null döner; ekranda parola kalır).
+  Future<String?> unlockBio() async {
+    if (!bioOn) return 'Parmak izi açık değil';
+    final (vmk, err) = await Native.bio(false, b64uDecode(_head!['bio'] as String));
+    if (vmk == null) {
+      if (err == 'gecersiz') {
+        // Yeni parmak izi eklendi ya da ekran kilidi değişti: güvenlik için kapanır, parola gerekir
+        await disableBio();
+        return 'Telefona yeni bir parmak izi eklendiği için parmak iziyle açma kapandı. Parolayla aç, sonra yeniden açabilirsin.';
+      }
+      return null;
+    }
+    _vmk = vmk;
+    try {
+      await _loadIndex();
+    } catch (_) {
+      lock();
+      return 'Kasa açılamadı';
+    }
+    touch();
+    notifyListeners();
+    return null;
+  }
+
   /// Kilitle: anahtarı bellekten sil, açılmış geçici kopyaları sil.
   void lock() {
     final v = _vmk;
@@ -440,6 +490,7 @@ class Kasa extends ChangeNotifier {
   /// Kasayı tamamen siler (kayıp modunda uzaktan silme dahil). Geri alınamaz.
   Future<void> destroy() async {
     lock();
+    if (Platform.isAndroid) await Native.bioRemove();
     try {
       final d = await _root();
       if (d.existsSync()) d.deleteSync(recursive: true);

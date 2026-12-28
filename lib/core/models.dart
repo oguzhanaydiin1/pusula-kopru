@@ -217,8 +217,10 @@ class ActiveTransfer {
     this.dir = '',
     this.backup = false,
     this.print = false,
+    this.kasa = false,
   });
   final bool print; // bilgisayarda yazdırılsın
+  final bool kasa; // karşının kasasına (açık halde diske yazılmaz)
   final String dir; // klasör gönderiminde alt klasör (ör. "Tatil/2024")
   final bool backup; // fotoğraf yedeği (geçmişe yazılmaz)
 

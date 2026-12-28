@@ -490,7 +490,7 @@ class Kopru extends ChangeNotifier {
   }
 
   /// Yanıt gerektiren iletiler: sunucu üzerinden de yanıt beklenir.
-  static const _needsReply = {'hs', 'mck', 'mlist', 'mthumb', 'mpull', 'notifReply', 'ping', 'locate', 'fileHave', 'flist', 'fpull', 'fdel', 'smsThreads', 'smsThread', 'smsSend'};
+  static const _needsReply = {'kasaHave', 'hs', 'mck', 'mlist', 'mthumb', 'mpull', 'notifReply', 'ping', 'locate', 'fileHave', 'flist', 'fpull', 'fdel', 'smsThreads', 'smsThread', 'smsSend'};
 
   /// Bağlantı yolu: arayüzde "Aynı Wi-Fi · doğrudan" ya da "İnternet üzerinden · şifreli"
   bool viaRelay(Peer p) => !p.lanOnline && p.relayOnline;
@@ -1058,6 +1058,19 @@ class Kopru extends ChangeNotifier {
         return null;
       case 'fileHave':
         return {'chunks': await _haveChunks(peer, m['id']?.toString() ?? '', (m['size'] as num?)?.toInt() ?? -1)};
+      case 'kasaHave':
+        // Karşı cihaz kasasındakileri göndermek istiyor: hangileri bende yok? (kasa açık olmalı)
+        if (!_paired(peer)) return {'ok': false};
+        if (!Kasa.i.isOpen) return {'ok': false, 'locked': true};
+        final mine = {for (final x in Kasa.i.items) '${x.name}|${x.size}'};
+        final list = (m['items'] as List?) ?? const [];
+        return {
+          'ok': true,
+          'need': [
+            for (var i = 0; i < list.length; i++)
+              if (list[i] is List && (list[i] as List).length == 2 && !mine.contains('${list[i][0]}|${list[i][1]}')) i,
+          ],
+        };
       case 'status':
         final name = m['name']?.toString();
         if (name != null && name.isNotEmpty && name != peer.name) {
@@ -2044,7 +2057,7 @@ class Kopru extends ChangeNotifier {
 
   /// Dosyaları sırayla gönderir. Toplu gönderimin kimliğini döndürür (gönderim ekranı için).
   /// Klasörler içindeki dosyalarla birlikte gönderilir; karşıda aynı klasör yapısı kurulur.
-  String sendFiles(Peer p, List<String> paths, {bool deleteAfter = false, bool print = false, String? batch}) {
+  String sendFiles(Peer p, List<String> paths, {bool deleteAfter = false, bool print = false, bool kasa = false, String? batch}) {
     final b = batch ?? b64u(randomBytes(6));
     final items = <(ActiveTransfer, File)>[];
     void add(File f, String dir) {
@@ -2057,6 +2070,7 @@ class Kopru extends ChangeNotifier {
         batch: b,
         dir: dir,
         print: print,
+        kasa: kasa,
       );
       active.add(t);
       items.add((t, f));
@@ -2095,13 +2109,14 @@ class Kopru extends ChangeNotifier {
           peerName: p.name,
           at: DateTime.now(),
           size: t.size,
-          location: f.path,
+          location: kasa ? null : f.path,
           mime: mimeFor(t.name),
           ok: t.state == 'done',
         ));
         if (deleteAfter) {
           try {
             f.deleteSync();
+            if (kasa) f.parent.deleteSync();
           } catch (_) {}
         }
       }
@@ -2972,7 +2987,7 @@ class Kopru extends ChangeNotifier {
   }
 
   Future<Map<String, dynamic>> _fileMeta(ActiveTransfer t) async =>
-      _stamp({'name': t.name, 'size': t.size, 'id': t.id, if (t.dir.isNotEmpty) 'dir': t.dir, if (t.backup) 'backup': true, if (t.print) 'print': true, if (t.startChunk > 0) 'start': t.startChunk});
+      _stamp({'name': t.name, 'size': t.size, 'id': t.id, if (t.dir.isNotEmpty) 'dir': t.dir, if (t.backup) 'backup': true, if (t.print) 'print': true, if (t.kasa) 'kasa': true, if (t.startChunk > 0) 'start': t.startChunk});
 
   Future<void> _sendFile(Peer p, File f, ActiveTransfer t) async {
     t.state = 'running';
@@ -3168,6 +3183,50 @@ class Kopru extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Kasaya gelen dosyaların geçici yeri: uygulamanın kendi klasörü (galeride/İndirilenler'de görünmez)
+  Future<Directory> _kasaInbox() async {
+    final base = Platform.environment['KOPRU_HOME'] != null ? await getTemporaryDirectory() : await getApplicationSupportDirectory();
+    final d = Directory('${base.path}${Platform.pathSeparator}kasa-gelen');
+    if (!d.existsSync()) d.createSync(recursive: true);
+    return d;
+  }
+
+  /// Kasadaki dosyaları eşleşmiş cihazın kasasına gönderir (yalnız onda olmayanları).
+  /// Dönen: (gönderilen sayısı, hata iletisi)
+  Future<(int, String?)> sendKasa(Peer p, List<KasaItem> items) async {
+    if (!Kasa.i.isOpen) return (0, L('Önce kasayı aç'));
+    if (items.isEmpty) return (0, null);
+    Map<String, dynamic>? r;
+    try {
+      r = await _send(p, {'t': 'kasaHave', 'items': [for (final x in items) [x.name, x.size]]});
+    } catch (_) {}
+    if (r == null) return (0, L('{0} bağlı değil ya da eski sürüm', [p.name]));
+    if (r['locked'] == true) return (0, L('{0} cihazında kasa kilitli. Orada kasayı açıp tekrar dene.', [p.name]));
+    if (r['ok'] != true) return (0, L('{0} kabul etmedi', [p.name]));
+    final need = ((r['need'] as List?) ?? const []).whereType<num>().map((e) => e.toInt()).where((i) => i >= 0 && i < items.length).toList();
+    if (need.isEmpty) return (0, null);
+    // Açık kopyalar uygulamanın kendi klasöründe hazırlanır, gönderilince silinir
+    final dir = await _kasaInbox();
+    // Gönderilemeyip kalmış eski kopyalar (3 günden eski) silinir
+    try {
+      for (final e in dir.listSync()) {
+        if (e is Directory && e.path.contains('cikan-') && DateTime.now().difference(e.statSync().modified).inDays >= 3) {
+          e.deleteSync(recursive: true);
+        }
+      }
+    } catch (_) {}
+    final paths = <String>[];
+    for (final i in need) {
+      final it = items[i];
+      final sub = Directory('${dir.path}${Platform.pathSeparator}cikan-${b64u(randomBytes(6))}')..createSync(recursive: true);
+      final dest = '${sub.path}${Platform.pathSeparator}${_safeName(it.name)}';
+      await Kasa.i.exportTo(it, dest);
+      paths.add(dest);
+    }
+    sendFiles(p, paths, deleteAfter: true, kasa: true);
+    return (paths.length, null);
+  }
+
   Future<Directory> _incomingDir() async {
     if (Platform.isWindows) {
       final home = Platform.environment['USERPROFILE'] ?? Directory.systemTemp.path;
@@ -3286,7 +3345,15 @@ class Kopru extends ChangeNotifier {
     active.add(t);
     notifyListeners();
 
-    final dir = await _incomingDir();
+    // Kasaya gelen: yalnız eşleşmiş cihazdan ve kasa açıkken; uygulamanın kendi klasörüne yazılır
+    final toKasa = meta['kasa'] == true;
+    if (toKasa && (!_paired(peer) || !Kasa.i.isOpen)) {
+      active.remove(t);
+      notifyListeners();
+      await stream.drain<void>().catchError((_) {});
+      return false;
+    }
+    final dir = toKasa ? await _kasaInbox() : await _incomingDir();
     final part = File('${dir.path}${Platform.pathSeparator}.$id.part');
     final side = File('${dir.path}${Platform.pathSeparator}.$id.part.json');
     if (start > 0) {
@@ -3402,6 +3469,23 @@ class Kopru extends ChangeNotifier {
     try {
       side.deleteSync();
     } catch (_) {}
+
+    if (toKasa) {
+      var ok = false;
+      try {
+        await Kasa.i.addFile(part.path, name: name, mime: mimeFor(name), origin: L('{0} cihazından', [peer.name]));
+        ok = true;
+      } catch (_) {}
+      try {
+        part.deleteSync();
+      } catch (_) {}
+      t.state = ok ? 'done' : 'failed';
+      t.done = size;
+      active.remove(t);
+      if (ok) _emit(KopruEvent('received', peer: peer, text: L('{0} (kasaya)', [name])));
+      notifyListeners();
+      return ok;
+    }
 
     final backup = meta['backup'] == true && Platform.isWindows;
     if (backup) {

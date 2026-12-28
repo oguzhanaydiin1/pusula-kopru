@@ -83,8 +83,25 @@ class _KasaScreenState extends State<KasaScreen> {
                     onSelected: (v) async {
                       if (v == 'pw') await _changePassword(context);
                       if (v == 'auto') await _autoLock(context);
+                      if (v == 'send' && context.mounted) await sendKasaTo(context, kasa.items);
+                      if (v == 'bio') {
+                        if (kasa.bioOn) {
+                          await kasa.disableBio();
+                          if (context.mounted) showSnack(context, L('Parmak iziyle açma kapandı'));
+                        } else {
+                          final err = await kasa.enableBio();
+                          if (context.mounted) showSnack(context, err != null ? L(err) : (kasa.bioOn ? L('Artık parmak izinle açabilirsin') : L('Vazgeçildi')));
+                        }
+                      }
                     },
                     itemBuilder: (_) => [
+                      if (Kopru.i.peers.isNotEmpty && kasa.items.isNotEmpty)
+                        PopupMenuItem(
+                          value: 'send',
+                          child: Text(Platform.isAndroid ? L('Bilgisayarın kasasıyla eşitle') : L('Telefonun kasasıyla eşitle'), style: oaBody(15)),
+                        ),
+                      if (Platform.isAndroid)
+                        PopupMenuItem(value: 'bio', child: Text(kasa.bioOn ? L('Parmak iziyle açmayı kapat') : L('Parmak iziyle aç'), style: oaBody(15))),
                       PopupMenuItem(value: 'pw', child: Text(L('Parolayı değiştir'), style: oaBody(15))),
                       PopupMenuItem(value: 'auto', child: Text(L('Otomatik kilit: {0} dk', [kasa.autoLockMinutes]), style: oaBody(15))),
                     ],
@@ -167,6 +184,7 @@ class _KasaSetupState extends State<_KasaSetup> {
   String? _err;
   String? _code; // kurulumdan sonra gösterilen kurtarma kodu
   bool _wrote = false;
+  bool _bio = true;
 
   @override
   void dispose() {
@@ -291,8 +309,24 @@ class _KasaSetupState extends State<_KasaSetup> {
         title: Text(L('Kodu bir yere yazdım'), style: oaBody(15, weight: FontWeight.w600)),
       ),
       SizedBox(height: 12),
+      if (Platform.isAndroid)
+        SwitchListTile(
+          value: _bio,
+          onChanged: (v) => setState(() => _bio = v),
+          contentPadding: EdgeInsets.zero,
+          title: Text(L('Parmak iziyle de aç'), style: oaBody(15, weight: FontWeight.w600)),
+          subtitle: Text(L('Parola her zaman geçerli kalır'), style: oaBody(12.5, color: OA.muted)),
+        ),
       FilledButton(
-        onPressed: _wrote ? widget.onDone : null,
+        onPressed: _wrote
+            ? () async {
+                if (_bio) {
+                  final err = await Kasa.i.enableBio();
+                  if (err != null && mounted) showSnack(context, L(err));
+                }
+                widget.onDone();
+              }
+            : null,
         style: FilledButton.styleFrom(minimumSize: Size(0, 52)),
         child: Text(L('Kasayı aç')),
       ),
@@ -334,6 +368,22 @@ class _KasaUnlockState extends State<_KasaUnlock> {
   bool _busy = false;
   String? _err;
   int _fails = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // Parmak izi açıksa hemen sor
+    if (Platform.isAndroid && Kasa.i.bioOn) WidgetsBinding.instance.addPostFrameCallback((_) => _bio());
+  }
+
+  Future<void> _bio() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final err = await Kasa.i.unlockBio();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (err != null) showSnack(context, L(err));
+  }
 
   @override
   void dispose() {
@@ -420,6 +470,15 @@ class _KasaUnlockState extends State<_KasaUnlock> {
                 ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: OA.amberInk))
                 : Text(L('Kasayı aç')),
           ),
+          if (Platform.isAndroid && Kasa.i.bioOn) ...[
+            SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: _busy ? null : _bio,
+              style: OutlinedButton.styleFrom(minimumSize: Size(0, 52)),
+              icon: Icon(Icons.fingerprint),
+              label: Text(L('Parmak iziyle aç')),
+            ),
+          ],
           SizedBox(height: 8),
           TextButton(onPressed: _busy ? null : _recover, child: Text(_fails >= 2 ? L('Parolanı mı unuttun? Kurtarma koduyla aç') : L('Kurtarma koduyla aç'))),
           SizedBox(height: 18),
@@ -662,6 +721,12 @@ class _KasaListState extends State<_KasaList> {
           ListTile(leading: Icon(Icons.open_in_new), title: Text(L('Aç')), onTap: () => Navigator.pop(ctx, 'open')),
           ListTile(leading: Icon(Icons.file_download_outlined), title: Text(L('Kasadan çıkar (açık kopya kaydet)')), onTap: () => Navigator.pop(ctx, 'export')),
           ListTile(leading: Icon(Icons.edit_outlined), title: Text(L('Yeniden adlandır')), onTap: () => Navigator.pop(ctx, 'rename')),
+          if (Kopru.i.peers.isNotEmpty)
+            ListTile(
+              leading: Icon(Icons.send_outlined),
+              title: Text(L('Diğer cihazın kasasına gönder')),
+              onTap: () => Navigator.pop(ctx, 'send'),
+            ),
           ListTile(
             leading: Icon(Icons.delete_outline, color: OA.danger),
             title: Text(L('Sil'), style: TextStyle(color: OA.danger)),
@@ -677,10 +742,35 @@ class _KasaListState extends State<_KasaList> {
         await _export(it);
       case 'rename':
         await _rename(it);
+      case 'send':
+        if (mounted) await sendKasaTo(context, [it]);
       case 'delete':
         await _delete(it);
     }
   }
+}
+
+/// Kasadakileri eşleşmiş cihazın kasasına gönder (onda olmayanları). Uçtan uca şifreli yoldan gider;
+/// karşıda doğrudan kasaya yazılır, İndirilenler'e düşmez.
+Future<void> sendKasaTo(BuildContext context, List<KasaItem> items) async {
+  final k = Kopru.i;
+  var peers = k.peers.toList();
+  if (peers.isEmpty) return;
+  Peer? p = peers.length == 1 ? peers.first : null;
+  if (p == null) {
+    p = await showDialog<Peer>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: Text(L('Hangi cihaz?'), style: oaDisplay(22)),
+        children: [for (final x in peers) ListTile(title: Text(x.name, style: oaBody(15)), onTap: () => Navigator.pop(ctx, x))],
+      ),
+    );
+    if (p == null) return;
+  }
+  if (context.mounted) showSnack(context, L('{0} ile karşılaştırılıyor…', [p.name]));
+  final (n, err) = await k.sendKasa(p, items);
+  if (!context.mounted) return;
+  showSnack(context, err ?? (n == 0 ? L('{0} cihazının kasasında hepsi zaten var', [p.name]) : L('{0} dosya {1} cihazının kasasına gidiyor', [n, p.name])));
 }
 
 /// Geçmiş'te gelen bir dosyanın menüsünden: kasaya taşı (gerekirse önce kasayı aç).

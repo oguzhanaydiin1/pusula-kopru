@@ -17,6 +17,7 @@ import sys
 MANIFEST = 'android/app/src/main/AndroidManifest.xml'
 
 PERMS = [
+    'android.permission.USE_BIOMETRIC',
     'android.permission.INTERNET',
     'android.permission.ACCESS_NETWORK_STATE',
     'android.permission.ACCESS_WIFI_STATE',

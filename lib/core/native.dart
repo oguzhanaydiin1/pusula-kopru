@@ -197,6 +197,18 @@ class Native {
   /// Widget'ı ana ekrana ekleme penceresi (başlatıcı destekliyorsa).
   static Future<bool> pinWidget() async => (await _call<bool>('pinWidget')) ?? false;
 
+  // ---------------------------------------------------------------- kasa: parmak izi
+  static Future<bool> bioAvailable() async => (await _call<bool>('bioAvailable')) ?? false;
+  static Future<void> bioRemove() => _call('bioRemove');
+
+  /// Parmak iziyle sar / aç. Sonuç: (veri, hata: 'iptal' | 'gecersiz' | 'yok')
+  static Future<(Uint8List?, String?)> bio(bool wrap, Uint8List b) async {
+    final r = await _call<Map>(wrap ? 'bioWrap' : 'bioUnwrap', {'b': b});
+    if (r == null) return (null, 'yok');
+    final out = r['b'];
+    return (out is Uint8List ? out : null, r['e'] as String?);
+  }
+
   // ---------------------------------------------------------------- deprem modu
   static void Function(Map<String, dynamic>)? onMesh;
   static Future<bool> meshStart(String name) async => (await _call<bool>('meshStart', {'name': name})) ?? false;
