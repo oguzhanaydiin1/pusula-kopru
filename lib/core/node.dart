@@ -833,7 +833,7 @@ class Kopru extends ChangeNotifier {
       } catch (_) {}
       _prevProfile = null;
     }
-    if (p != null) p.lanOnline = false;
+    if (p != null) p.lastSeen = null;
     notifyListeners();
     Future.delayed(const Duration(seconds: 4), _announce);
   }
