@@ -12,6 +12,7 @@ import '../core/native.dart';
 import '../core/node.dart';
 import '../l10n.dart';
 import '../theme.dart';
+import 'emanet_ui.dart' show openEmanet;
 import 'scan_ui.dart' show openScan;
 import 'widgets.dart';
 
@@ -87,6 +88,7 @@ class _KasaScreenState extends State<KasaScreen> {
                       if (v == 'auto') await _autoLock(context);
                       if (v == 'send' && context.mounted) await sendKasaTo(context, kasa.items);
                       if (v == 'phone' && context.mounted) await _phoneUnlock(context);
+                      if (v == 'emanet' && context.mounted) await openEmanet(context);
                       if (v == 'zor' && context.mounted) {
                         await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const KasaDuressScreen()));
                       }
@@ -114,6 +116,7 @@ class _KasaScreenState extends State<KasaScreen> {
                       if (!kasa.isDecoy && Platform.isAndroid)
                         PopupMenuItem(value: 'bio', child: Text(kasa.bioOn ? L('Parmak iziyle açmayı kapat') : L('Parmak iziyle aç'), style: oaBody(15))),
                       PopupMenuItem(value: 'pw', child: Text(L('Parolayı değiştir'), style: oaBody(15))),
+                      if (!kasa.isDecoy) PopupMenuItem(value: 'emanet', child: Text(L('Dijital emanet'), style: oaBody(15))),
                       if (!kasa.isDecoy) PopupMenuItem(value: 'zor', child: Text(L('Zorlama parolası'), style: oaBody(15))),
                       PopupMenuItem(value: 'auto', child: Text(L('Otomatik kilit: {0} dk', [kasa.autoLockMinutes]), style: oaBody(15))),
                     ],

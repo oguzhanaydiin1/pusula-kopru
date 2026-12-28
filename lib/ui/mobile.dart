@@ -21,6 +21,7 @@ import 'nearby_ui.dart';
 import 'deprem_ui.dart';
 import 'kasa_ui.dart';
 import 'direct_ui.dart' show offerDirect;
+import 'emanet_ui.dart' show maybeAskEmanet;
 import 'scan_ui.dart' show openScan;
 import 'settings_ui.dart';
 import 'widgets.dart';
@@ -87,6 +88,7 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       k.sendStatus();
       if (k.kasaAskPeer != null) _askKasa(); // bildirimden açıldıysa
+      maybeAskEmanet(context);
     }
   }
 

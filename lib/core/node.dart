@@ -18,6 +18,7 @@ import '../l10n.dart';
 import 'crypto.dart';
 import 'deprem.dart';
 import 'deprem_android.dart';
+import 'emanet.dart';
 import 'kasa.dart';
 import 'models.dart';
 import 'native.dart';
@@ -328,6 +329,7 @@ class Kopru extends ChangeNotifier {
     _loadNonces();
     await Kasa.i.load();
     Kasa.i.autoLockMinutes = _prefs.getInt('kasaKilit') ?? 5;
+    await _initEmanet();
     if (Platform.isAndroid && (_prefs.getBool('lost') ?? false)) {
       unawaited(Native.lostMode(true, _prefs.getString('lostMsg') ?? ''));
     }
@@ -642,6 +644,33 @@ class Kopru extends ChangeNotifier {
         await Process.run('reg', ['delete', key, '/v', 'PusulaKopru', '/f']);
       }
     } catch (_) {}
+  }
+
+  // ---------------------------------------------------------------- dijital emanet
+
+  bool _kasaWasOpen = false;
+  Timer? _emanetTimer;
+
+  Future<void> _initEmanet() async {
+    final e = Emanet.i;
+    await e.load();
+    e.notify = (t, b) => unawaited(Notifier.show(t, b, always: true));
+    e.deliver = (peerId, offer, path) async {
+      final p = peerById(peerId);
+      if (p == null) return false;
+      final r = await _send(p, {'t': 'emanet', ...offer});
+      if (r == null) return false;
+      sendFiles(p, [path], emanet: true);
+      return true;
+    };
+    // Kasa (gerçek kasa) her açıldığında: "buradayım"
+    Kasa.i.addListener(() {
+      final open = Kasa.i.isOpen && !Kasa.i.isDecoy;
+      if (open && !_kasaWasOpen) unawaited(e.ping(force: true));
+      _kasaWasOpen = open;
+    });
+    _emanetTimer ??= Timer.periodic(const Duration(hours: 6), (_) => unawaited(e.tick()));
+    Future.delayed(const Duration(seconds: 40), () => unawaited(e.tick()));
   }
 
   // ---------------------------------------------------------------- ağsız doğrudan aktarım
@@ -1295,6 +1324,13 @@ class Kopru extends ChangeNotifier {
         return null;
       case 'fileHave':
         return {'chunks': await _haveChunks(peer, m['id']?.toString() ?? '', (m['size'] as num?)?.toInt() ?? -1)};
+      case 'emanet':
+        // Eşleşmiş cihaz bana dijital emanet bırakıyor (paket ayrıca gelir)
+        if (!_paired(peer)) return null;
+        await Emanet.i.onOffer(peer.id, peer.name, m);
+        unawaited(Notifier.show(L('{0} sana bir emanet bıraktı', [peer.name]),
+            L('Kasasını uzun süre açmazsa sana açılacak. O güne kadar sen de içini göremezsin.'), always: true));
+        return null;
       case 'dogrudanAc':
         // Bilgisayar ağsız doğrudan aktarım istiyor: erişim noktasını aç, adını ve parolasını ver
         if (!_paired(peer) || !Platform.isAndroid) return {'ok': false};
@@ -2335,7 +2371,7 @@ class Kopru extends ChangeNotifier {
 
   /// Dosyaları sırayla gönderir. Toplu gönderimin kimliğini döndürür (gönderim ekranı için).
   /// Klasörler içindeki dosyalarla birlikte gönderilir; karşıda aynı klasör yapısı kurulur.
-  String sendFiles(Peer p, List<String> paths, {bool deleteAfter = false, bool print = false, bool kasa = false, String? batch}) {
+  String sendFiles(Peer p, List<String> paths, {bool deleteAfter = false, bool print = false, bool kasa = false, bool emanet = false, String? batch}) {
     final b = batch ?? b64u(randomBytes(6));
     final items = <(ActiveTransfer, File)>[];
     void add(File f, String dir) {
@@ -2349,6 +2385,7 @@ class Kopru extends ChangeNotifier {
         dir: dir,
         print: print,
         kasa: kasa,
+        emanet: emanet,
       );
       active.add(t);
       items.add((t, f));
@@ -2380,6 +2417,15 @@ class Kopru extends ChangeNotifier {
         }
         await _sendFile(p, f, t);
         if (t.paused) continue; // sürünce geçmişe yazılır
+        if (t.emanet) {
+          // Emanet paketi geçmişe yazılmaz; gönderilince sahibindeki kopya silinir
+          if (t.state == 'done') {
+            try {
+              f.deleteSync();
+            } catch (_) {}
+          }
+          continue;
+        }
         await _addHistory(HistoryItem(
           kind: 'file',
           name: t.name,
@@ -3086,6 +3132,7 @@ class Kopru extends ChangeNotifier {
     } catch (_) {}
     await Kasa.i.destroy();
     if (Platform.isAndroid) await Deprem.i.wipe();
+    await Emanet.i.wipe();
     Native.setBackground(false);
     _emit(KopruEvent('error', text: L('Köprü verileri silindi.')));
     notifyListeners();
@@ -3180,6 +3227,7 @@ class Kopru extends ChangeNotifier {
       await _sendFile(p, f, t);
       if (t.paused) continue;
       t.pausedAt = null;
+      if (t.emanet) continue;
       await _addHistory(HistoryItem(
         kind: 'file',
         name: t.name,
@@ -3265,7 +3313,7 @@ class Kopru extends ChangeNotifier {
   }
 
   Future<Map<String, dynamic>> _fileMeta(ActiveTransfer t) async =>
-      _stamp({'name': t.name, 'size': t.size, 'id': t.id, if (t.dir.isNotEmpty) 'dir': t.dir, if (t.backup) 'backup': true, if (t.print) 'print': true, if (t.kasa) 'kasa': true, if (t.startChunk > 0) 'start': t.startChunk});
+      _stamp({'name': t.name, 'size': t.size, 'id': t.id, if (t.dir.isNotEmpty) 'dir': t.dir, if (t.backup) 'backup': true, if (t.print) 'print': true, if (t.kasa) 'kasa': true, if (t.emanet) 'emanet': true, if (t.startChunk > 0) 'start': t.startChunk});
 
   Future<void> _sendFile(Peer p, File f, ActiveTransfer t) async {
     t.state = 'running';
@@ -3673,7 +3721,16 @@ class Kopru extends ChangeNotifier {
       await stream.drain<void>().catchError((_) {});
       return false;
     }
-    final dir = toKasa ? await _kasaInbox() : await _incomingDir();
+    // Dijital emanet paketi: yalnız eşleşmiş cihazdan ve önce teklifi geldiyse; uygulamanın klasörüne
+    final toEmanet = meta['emanet'] == true;
+    final emanetId = toEmanet ? name.replaceAll(RegExp(r'\.kem$'), '') : '';
+    if (toEmanet && (!_paired(peer) || !Emanet.i.ins.any((x) => x.id == emanetId && x.fromPeerId == peer.id))) {
+      active.remove(t);
+      notifyListeners();
+      await stream.drain<void>().catchError((_) {});
+      return false;
+    }
+    final dir = (toKasa || toEmanet) ? await _kasaInbox() : await _incomingDir();
     final part = File('${dir.path}${Platform.pathSeparator}.$id.part');
     final side = File('${dir.path}${Platform.pathSeparator}.$id.part.json');
     if (start > 0) {
@@ -3790,6 +3847,14 @@ class Kopru extends ChangeNotifier {
       side.deleteSync();
     } catch (_) {}
 
+    if (toEmanet) {
+      final ok = await Emanet.i.onBundle(emanetId, part.path);
+      t.state = ok ? 'done' : 'failed';
+      t.done = size;
+      active.remove(t);
+      notifyListeners();
+      return ok;
+    }
     if (toKasa) {
       var ok = false;
       try {

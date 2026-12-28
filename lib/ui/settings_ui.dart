@@ -14,6 +14,7 @@ import '../main.dart' show KopruApp;
 import 'about.dart';
 import 'deprem_ui.dart' show openDeprem, depremStatus;
 import 'desktop.dart' show confirmUnpair;
+import 'emanet_ui.dart' show openEmanet, emanetStatus;
 import 'kasa_ui.dart' show openKasa, kasaStatus;
 import 'extras.dart' show openFolder;
 import 'mobile.dart' show PairScreen;
@@ -45,7 +46,7 @@ final bool _phone = Platform.isAndroid || Platform.environment['KOPRU_EKRAN_TEL'
 List<_Section> get _sections => [
       _Section('genel', L('Genel'), Icons.tune, L('Dil, tema ve bu cihazın adı')),
       _Section('cihazlar', L('Eşleşmiş cihazlar'), Icons.devices_outlined, L('Cihazların, güvenlik numarası ve Hepsine gönder')),
-      _Section('kasa', _phone ? L('Kasa ve deprem modu') : L('Şifreli kasa'), Icons.lock_outline, _phone ? L('Şifreli dosyalar ve internetsiz haberleşme') : L('Parolayla açılan şifreli dosyalar')),
+      _Section('kasa', _phone ? L('Kasa ve deprem modu') : L('Şifreli kasa'), Icons.lock_outline, _phone ? L('Şifreli dosyalar, emanet ve internetsiz haberleşme') : L('Şifreli dosyalar ve dijital emanet')),
       _Section('baglanti', Lang.en ? 'Connection' : 'Bağlantı', Icons.wifi, _phone ? L('Arka planda çalışma ve farklı ağdan bağlanma') : L('Açılışta başlama, pano ve farklı ağdan bağlanma')),
       if (_phone) _Section('izinler', L('Bilgisayarın erişimi'), Icons.shield_outlined, L('Bilgisayar telefonunda neleri görebilir?')),
       if (_phone) _Section('yedek', L('Fotoğraf yedeği'), Icons.backup_outlined, L('Fotoğraf ve videolar bilgisayara')),
@@ -523,6 +524,8 @@ class _SettingsViewState extends State<SettingsView> with WidgetsBindingObserver
             [
               _Item(L('Kasa'), 'kasa şifreli dosya parola vault', () => _row(Icons.lock_outline, L('Kasa'),
                   sub: kasaStatus(), onTap: () => openKasa(context).then((_) { if (mounted) setState(() {}); }))),
+              _Item(L('Dijital emanet'), 'emanet miras vasiyet ölüm inheritance', () => _row(Icons.card_giftcard_outlined, L('Dijital emanet'),
+                  sub: emanetStatus(), onTap: () => openEmanet(context).then((_) { if (mounted) setState(() {}); }))),
               if (_phone)
                 _Item(L('Deprem modu'), 'deprem acil internetsiz earthquake emergency', () => _row(Icons.monitor_heart_outlined, L('Deprem modu'),
                     sub: depremStatus(), onTap: () => openDeprem(context).then((_) { if (mounted) setState(() {}); }))),

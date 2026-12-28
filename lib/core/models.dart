@@ -218,7 +218,9 @@ class ActiveTransfer {
     this.backup = false,
     this.print = false,
     this.kasa = false,
+    this.emanet = false,
   });
+  final bool emanet; // dijital emanet paketi (uygulamanın klasörüne)
   final bool print; // bilgisayarda yazdırılsın
   final bool kasa; // karşının kasasına (açık halde diske yazılmaz)
   final String dir; // klasör gönderiminde alt klasör (ör. "Tatil/2024")

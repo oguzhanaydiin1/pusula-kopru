@@ -19,6 +19,7 @@ import 'extras.dart';
 import 'nearby_ui.dart';
 import 'settings_ui.dart';
 import 'direct_ui.dart' show offerDirect;
+import 'emanet_ui.dart' show maybeAskEmanet;
 import 'widgets.dart';
 
 /// Bilgisayar ana penceresi (taslaktaki "Bilgisayar — ana pencere").
@@ -45,6 +46,9 @@ class _DesktopHomeState extends State<DesktopHome> {
     Updater.check();
     // Uygulama günlerce açık kalabilir: 6 saatte bir yeni sürüme bak
     _updateTimer = Timer.periodic(Duration(hours: 6), (_) => Updater.check());
+    Future.delayed(const Duration(seconds: 45), () {
+      if (mounted) maybeAskEmanet(context);
+    });
   }
 
   void _onUpdate() {
