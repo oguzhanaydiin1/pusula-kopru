@@ -81,7 +81,10 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) k.sendStatus();
+    if (state == AppLifecycleState.resumed) {
+      k.sendStatus();
+      if (k.kasaAskPeer != null) _askKasa(); // bildirimden açıldıysa
+    }
   }
 
   void _onEvent(KopruEvent e) {
@@ -107,7 +110,33 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
         showNewPairAlert(context, e);
       case 'lost' || 'found':
         setState(() {});
+      case 'kasaOnay':
+        _askKasa();
     }
+  }
+
+  bool _kasaDialog = false;
+
+  /// Bilgisayar kasasını açmak istiyor: onayla / reddet
+  Future<void> _askKasa() async {
+    final p = k.kasaAskPeer;
+    if (p == null || _kasaDialog || !mounted) return;
+    _kasaDialog = true;
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        icon: Icon(Icons.lock_open_outlined, color: OA.amber),
+        title: Text(L('{0} kasasını açmak istiyor', [p.name]), style: oaDisplay(22)),
+        content: Text(L('Bilgisayarın başında sen misin? Sen değilsen reddet.'), style: oaBody(15, color: OA.text2, height: 1.5)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(L('Reddet'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(L('Onayla'))),
+        ],
+      ),
+    );
+    _kasaDialog = false;
+    k.answerKasaOnay(ok == true);
   }
 
   Future<void> _showRing(Peer? p) async {

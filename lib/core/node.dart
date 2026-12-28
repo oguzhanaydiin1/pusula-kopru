@@ -144,6 +144,34 @@ class Kopru extends ChangeNotifier {
     return _secretOk = ok;
   }
 
+  /// Küçük gizli değerler (eşleşme listesinden ayrı). Linux'ta anahtarlık yoksa 0600 dosya.
+  Future<String?> _secGet(String key) async {
+    if (await _secretAvailable()) {
+      try {
+        return await _secure.read(key: key);
+      } catch (_) {
+        if (!Platform.isLinux) return null;
+      }
+    }
+    final f = File('${_peersFile.parent.path}/k_$key');
+    return f.existsSync() ? f.readAsStringSync() : null;
+  }
+
+  Future<void> _secPut(String key, String value) async {
+    if (await _secretAvailable()) {
+      try {
+        await _secure.write(key: key, value: value);
+        return;
+      } catch (_) {
+        if (!Platform.isLinux) rethrow;
+      }
+    }
+    final f = File('${_peersFile.parent.path}/k_$key');
+    f.parent.createSync(recursive: true);
+    f.writeAsStringSync(value, flush: true);
+    await Process.run('chmod', ['600', f.path]);
+  }
+
   Future<String?> _readSecret(String key) async {
     if (!await _secretAvailable()) {
       final f = _peersFile;
@@ -490,7 +518,7 @@ class Kopru extends ChangeNotifier {
   }
 
   /// Yanıt gerektiren iletiler: sunucu üzerinden de yanıt beklenir.
-  static const _needsReply = {'kasaHave', 'hs', 'mck', 'mlist', 'mthumb', 'mpull', 'notifReply', 'ping', 'locate', 'fileHave', 'flist', 'fpull', 'fdel', 'smsThreads', 'smsThread', 'smsSend'};
+  static const _needsReply = {'kasaHave', 'kasaAnahtar', 'kasaOnay', 'hs', 'mck', 'mlist', 'mthumb', 'mpull', 'notifReply', 'ping', 'locate', 'fileHave', 'flist', 'fpull', 'fdel', 'smsThreads', 'smsThread', 'smsSend'};
 
   /// Bağlantı yolu: arayüzde "Aynı Wi-Fi · doğrudan" ya da "İnternet üzerinden · şifreli"
   bool viaRelay(Peer p) => !p.lanOnline && p.relayOnline;
@@ -1058,6 +1086,29 @@ class Kopru extends ChangeNotifier {
         return null;
       case 'fileHave':
         return {'chunks': await _haveChunks(peer, m['id']?.toString() ?? '', (m['size'] as num?)?.toInt() ?? -1)};
+      case 'kasaAnahtar':
+        // Bilgisayar "telefondan onayla"yı kuruyor: anahtarı bu telefonun güvenli deposunda tut
+        if (!_paired(peer) || m['anahtar'] is! String) return {'ok': false};
+        await _secPut('kasaOnay_${peer.id}', m['anahtar'] as String);
+        return {'ok': true};
+      case 'kasaOnay':
+        // Bilgisayar kasasını açmak istiyor: kullanıcıya sor (en fazla 80 sn)
+        if (!_paired(peer)) return {'ok': false};
+        final key = await _secGet('kasaOnay_${peer.id}');
+        if (key == null) return {'ok': false, 'yok': true};
+        _kasaAsk?.complete(false);
+        final c = Completer<bool>();
+        _kasaAsk = c;
+        kasaAskPeer = peer;
+        _emit(KopruEvent('kasaOnay', peer: peer));
+        unawaited(Notifier.show(L('{0} kasasını açmak istiyor', [peer.name]), L('Sen misin? Onaylamak için dokun'), always: true));
+        final ok = await c.future.timeout(const Duration(seconds: 80), onTimeout: () => false);
+        if (identical(_kasaAsk, c)) {
+          _kasaAsk = null;
+          kasaAskPeer = null;
+        }
+        notifyListeners();
+        return ok ? {'ok': true, 'anahtar': key} : {'ok': false};
       case 'kasaHave':
         // Karşı cihaz kasasındakileri göndermek istiyor: hangileri bende yok? (kasa açık olmalı)
         if (!_paired(peer)) return {'ok': false};
@@ -3189,6 +3240,48 @@ class Kopru extends ChangeNotifier {
     final d = Directory('${base.path}${Platform.pathSeparator}kasa-gelen');
     if (!d.existsSync()) d.createSync(recursive: true);
     return d;
+  }
+
+  Completer<bool>? _kasaAsk;
+
+  /// Kasasını açmak isteyen bilgisayar (telefonda onay bekleniyor)
+  Peer? kasaAskPeer;
+
+  void answerKasaOnay(bool ok) {
+    final c = _kasaAsk;
+    _kasaAsk = null;
+    kasaAskPeer = null;
+    if (c != null && !c.isCompleted) c.complete(ok);
+    notifyListeners();
+  }
+
+  /// Bilgisayar: kasayı "telefondan onayla" ile açılabilir yap
+  Future<String?> enablePhoneUnlock(Peer p) async {
+    if (!Kasa.i.isOpen) return L('Önce kasayı aç');
+    final k = randomBytes(32);
+    Map<String, dynamic>? r;
+    try {
+      r = await _send(p, {'t': 'kasaAnahtar', 'anahtar': b64u(k)});
+    } catch (_) {}
+    if (r?['ok'] != true) return L('{0} bağlı değil ya da eski sürüm', [p.name]);
+    await Kasa.i.setPhoneKey(p.id, k);
+    return null;
+  }
+
+  /// Bilgisayar: telefona sor, onaylanırsa kasayı aç
+  Future<String?> unlockKasaWithPhone() async {
+    final id = Kasa.i.phonePeerId;
+    final p = id == null ? null : peerById(id);
+    if (p == null) return L('Telefon bulunamadı');
+    Map<String, dynamic>? r;
+    try {
+      r = await _send(p, {'t': 'kasaOnay'}, replyTimeout: const Duration(seconds: 90));
+    } catch (_) {}
+    if (r == null) return L('{0} bağlı değil', [p.name]);
+    if (r['yok'] == true) return L('Telefonda anahtar yok; kasayı parolayla açıp telefonla açmayı yeniden kur');
+    if (r['ok'] != true || r['anahtar'] is! String) return L('Telefonda onaylanmadı');
+    final err = await Kasa.i.unlockWithPhoneKey(b64uDecode(r['anahtar'] as String));
+    return err == null ? null : L(err);
   }
 
   /// Kasadaki dosyaları eşleşmiş cihazın kasasına gönderir (yalnız onda olmayanları).

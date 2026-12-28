@@ -84,6 +84,7 @@ class _KasaScreenState extends State<KasaScreen> {
                       if (v == 'pw') await _changePassword(context);
                       if (v == 'auto') await _autoLock(context);
                       if (v == 'send' && context.mounted) await sendKasaTo(context, kasa.items);
+                      if (v == 'phone' && context.mounted) await _phoneUnlock(context);
                       if (v == 'bio') {
                         if (kasa.bioOn) {
                           await kasa.disableBio();
@@ -99,6 +100,11 @@ class _KasaScreenState extends State<KasaScreen> {
                         PopupMenuItem(
                           value: 'send',
                           child: Text(Platform.isAndroid ? L('Bilgisayarın kasasıyla eşitle') : L('Telefonun kasasıyla eşitle'), style: oaBody(15)),
+                        ),
+                      if (!Platform.isAndroid && Kopru.i.peers.any((p) => p.isPhone))
+                        PopupMenuItem(
+                          value: 'phone',
+                          child: Text(kasa.phonePeerId != null ? L('Telefondan onaylamayı kapat') : L('Telefondan onaylayarak aç'), style: oaBody(15)),
                         ),
                       if (Platform.isAndroid)
                         PopupMenuItem(value: 'bio', child: Text(kasa.bioOn ? L('Parmak iziyle açmayı kapat') : L('Parmak iziyle aç'), style: oaBody(15))),
@@ -145,6 +151,30 @@ class _KasaScreenState extends State<KasaScreen> {
       if (context.mounted) showSnack(context, L('Parola değişti'));
     } on KasaError catch (e) {
       if (context.mounted) showSnack(context, L(e.message));
+    }
+  }
+
+  Future<void> _phoneUnlock(BuildContext context) async {
+    if (kasa.phonePeerId != null) {
+      await kasa.disablePhone();
+      if (context.mounted) showSnack(context, L('Telefondan onaylama kapandı'));
+      return;
+    }
+    final phones = Kopru.i.peers.where((p) => p.isPhone).toList();
+    Peer? p = phones.length == 1 ? phones.first : null;
+    if (p == null) {
+      p = await showDialog<Peer>(
+        context: context,
+        builder: (ctx) => SimpleDialog(
+          title: Text(L('Hangi telefon?'), style: oaDisplay(22)),
+          children: [for (final x in phones) ListTile(title: Text(x.name, style: oaBody(15)), onTap: () => Navigator.pop(ctx, x))],
+        ),
+      );
+      if (p == null) return;
+    }
+    final err = await Kopru.i.enablePhoneUnlock(p);
+    if (context.mounted) {
+      showSnack(context, err ?? L('Artık kasayı {0} telefonundan onaylayarak açabilirsin', [p.name]));
     }
   }
 
@@ -376,6 +406,22 @@ class _KasaUnlockState extends State<_KasaUnlock> {
     if (Platform.isAndroid && Kasa.i.bioOn) WidgetsBinding.instance.addPostFrameCallback((_) => _bio());
   }
 
+  bool _asking = false;
+
+  Future<void> _phone() async {
+    setState(() {
+      _busy = true;
+      _asking = true;
+    });
+    final err = await Kopru.i.unlockKasaWithPhone();
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _asking = false;
+    });
+    if (err != null) showSnack(context, err);
+  }
+
   Future<void> _bio() async {
     if (_busy) return;
     setState(() => _busy = true);
@@ -470,6 +516,17 @@ class _KasaUnlockState extends State<_KasaUnlock> {
                 ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: OA.amberInk))
                 : Text(L('Kasayı aç')),
           ),
+          if (!Platform.isAndroid && Kasa.i.phonePeerId != null) ...[
+            SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: _busy ? null : _phone,
+              style: OutlinedButton.styleFrom(minimumSize: Size(0, 52)),
+              icon: Icon(Icons.phonelink_lock_outlined),
+              label: Text(_asking
+                  ? L('Telefonundaki bildirime bak…')
+                  : L('{0} telefonundan onayla', [Kopru.i.peerById(Kasa.i.phonePeerId!)?.name ?? L('Telefon')])),
+            ),
+          ],
           if (Platform.isAndroid && Kasa.i.bioOn) ...[
             SizedBox(height: 10),
             OutlinedButton.icon(

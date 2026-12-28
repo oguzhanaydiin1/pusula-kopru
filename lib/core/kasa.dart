@@ -291,6 +291,45 @@ class Kasa extends ChangeNotifier {
     return null;
   }
 
+  // ---------------------------------------------------------------- telefondan onayla (bilgisayar)
+  //
+  // Bilgisayarın kasa anahtarı, telefonda saklanan rastgele bir anahtarla (K) ayrıca sarılır. Açmak için
+  // bilgisayar telefona sorar; telefonda "Onayla" denirse K uçtan uca şifreli yoldan gelir.
+
+  String? get phonePeerId => (_head?['phone'] as Map?)?['p'] as String?;
+
+  static List<int> get _aadPhone => utf8.encode('kopru-kasa-telefon-1');
+
+  Future<void> setPhoneKey(String peerId, List<int> k) async {
+    _need();
+    final head = Map<String, dynamic>.from(_head!)..['phone'] = {'p': peerId, 'w': b64u(await _wrap(k, _vmk!, _aadPhone))};
+    await _writeAtomic(_headFile(await _root()), utf8.encode(jsonEncode(head)));
+    _head = head;
+    notifyListeners();
+  }
+
+  Future<void> disablePhone() async {
+    final head = Map<String, dynamic>.from(_head!)..remove('phone');
+    await _writeAtomic(_headFile(await _root()), utf8.encode(jsonEncode(head)));
+    _head = head;
+    notifyListeners();
+  }
+
+  Future<String?> unlockWithPhoneKey(List<int> k) async {
+    final ph = _head?['phone'] as Map?;
+    if (ph == null) return 'Telefonla açma kurulu değil';
+    try {
+      _vmk = await _unwrap(k, b64uDecode(ph['w'] as String), _aadPhone);
+      await _loadIndex();
+    } catch (_) {
+      lock();
+      return 'Telefondan gelen anahtar tutmadı';
+    }
+    touch();
+    notifyListeners();
+    return null;
+  }
+
   /// Kilitle: anahtarı bellekten sil, açılmış geçici kopyaları sil.
   void lock() {
     final v = _vmk;
