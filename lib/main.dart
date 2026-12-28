@@ -27,6 +27,9 @@ Future<void> main(List<String> args) async {
   await Notifier.init();
   await DesktopHost.i.init(args);
   // Gezgin sağ tık menüsü: pusula_kopru.exe --send "dosya"
+  // Alt menüden: --send-to <cihaz|*|kasa:cihaz> --send "dosya"
+  final ti = args.indexOf('--send-to');
+  if (ti >= 0 && ti + 1 < args.length) Kopru.i.pendingTo = args[ti + 1];
   final si = args.indexOf('--send');
   if (si >= 0) Kopru.i.pendingSend = args.sublist(si + 1);
   registerNativeLicenses();

@@ -249,6 +249,9 @@ class Kopru extends ChangeNotifier {
   // Sağ tık menüsünden gelen dosyalar (Windows, "--send")
   List<String> pendingSend = const [];
 
+  /// Sağ tık alt menüsünden: hedef cihaz kimliği, '*' (hepsine) ya da 'kasa:<kimlik>'
+  String? pendingTo;
+
   // Telefonu bul
   bool locateAllowed = false; // telefon: bilgisayar konumu görebilsin
 
@@ -427,8 +430,10 @@ class Kopru extends ChangeNotifier {
       _registerContextMenu();
       if (pendingSend.isNotEmpty) {
         final paths = pendingSend;
+        final to = pendingTo;
         pendingSend = const [];
-        Future.delayed(const Duration(seconds: 3), () => _sendFromShell(paths));
+        pendingTo = null;
+        Future.delayed(const Duration(seconds: 3), () => _sendFromShell(paths, to: to));
       }
     }
     if (isPhone) {
@@ -639,27 +644,59 @@ class Kopru extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// Gezgin'deki sağ tık menüsü: "Pusula Köprü ile telefona gönder" (HKCU, yönetici izni gerekmez).
+  /// Gezgin'deki sağ tık menüsü: "Pusula Köprü ile gönder ›" ve altında cihazlar, Hepsine gönder,
+  /// telefondaki kasaya gönder (HKCU, yönetici izni gerekmez). Cihaz listesi değişince yeniden yazılır.
+  String _menuSig = '';
   Future<void> _registerContextMenu() async {
+    if (!Platform.isWindows) return;
     final exe = Platform.resolvedExecutable;
-    final label = L('Pusula Köprü ile telefona gönder');
-    for (final root in [r'HKCU\Software\Classes\*\shell\PusulaKopru', r'HKCU\Software\Classes\Directory\shell\PusulaKopru']) {
+    final list = [...peers]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    final sig = [Lang.en, exe, for (final p in list) '${p.id}:${p.name}:${p.isPhone}'].join('|');
+    if (sig == _menuSig) return;
+    _menuSig = sig;
+    Future<void> reg(List<String> a) async {
       try {
-        await Process.run('reg', ['add', root, '/ve', '/t', 'REG_SZ', '/d', label, '/f']);
-        await Process.run('reg', ['add', root, '/v', 'Icon', '/t', 'REG_SZ', '/d', exe, '/f']);
-        await Process.run('reg', ['add', '$root\\command', '/ve', '/t', 'REG_SZ', '/d', '"$exe" --send "%1"', '/f']);
+        await Process.run('reg', a);
       } catch (_) {}
+    }
+    for (final root in [r'HKCU\Software\Classes\*\shell\PusulaKopru', r'HKCU\Software\Classes\Directory\shell\PusulaKopru']) {
+      await reg(['delete', root, '/f']);
+      if (list.isEmpty) continue;
+      await reg(['add', root, '/v', 'MUIVerb', '/t', 'REG_SZ', '/d', L('Pusula Köprü ile gönder'), '/f']);
+      await reg(['add', root, '/v', 'Icon', '/t', 'REG_SZ', '/d', exe, '/f']);
+      await reg(['add', root, '/v', 'SubCommands', '/t', 'REG_SZ', '/d', '', '/f']);
+      var n = 0;
+      Future<void> item(String label, String args, {bool sepBefore = false}) async {
+        n++;
+        final key = '$root\\shell\\${n.toString().padLeft(2, '0')}';
+        await reg(['add', key, '/v', 'MUIVerb', '/t', 'REG_SZ', '/d', label, '/f']);
+        if (sepBefore) await reg(['add', key, '/v', 'CommandFlags', '/t', 'REG_DWORD', '/d', '32', '/f']);
+        await reg(['add', '$key\\command', '/ve', '/t', 'REG_SZ', '/d', '"$exe" $args "%1"', '/f']);
+      }
+      for (final p in list) {
+        await item(p.name.replaceAll('"', "'"), '--send-to ${p.id} --send');
+      }
+      if (list.length > 1) await item(L('Hepsine gönder'), '--send-to * --send', sepBefore: true);
+      final phones = list.where((p) => p.isPhone).toList();
+      for (final p in phones) {
+        await item(phones.length == 1 ? L('Telefondaki kasaya gönder') : L('{0} kasasına gönder', [p.name.replaceAll('"', "'")]),
+            '--send-to kasa:${p.id} --send', sepBefore: p == phones.first);
+      }
     }
   }
 
   /// Sağ tık menüsünden gelen dosyaları seçili (ya da ilk) telefona gönderir. Arka arkaya gelenler birleşir.
   final _shellQueue = <String>[];
   Timer? _shellTimer;
-  Future<bool> _sendFromShell(List<String> paths) async {
-    final target = (selected?.isPhone == true ? selected : null) ??
+  Future<bool> _sendFromShell(List<String> paths, {String? to}) async {
+    final kasa = to?.startsWith('kasa:') == true;
+    final all = to == '*';
+    final named = peerById(kasa ? to!.substring(5) : to);
+    final target = named ??
+        (selected?.isPhone == true ? selected : null) ??
         peers.where((p) => p.isPhone && p.online).firstOrNull ??
         peers.where((p) => p.isPhone).firstOrNull;
-    if (target == null) {
+    if (target == null && !all) {
       Notifier.showWindow?.call();
       await Notifier.show(L('Gönderilemedi'), L('Önce bir telefon eşleştir'), always: true);
       return false;
@@ -670,8 +707,14 @@ class Kopru extends ChangeNotifier {
       final list = _shellQueue.toSet().toList();
       _shellQueue.clear();
       if (list.isEmpty) return;
-      sendFiles(target, list);
-      Notifier.show(L('{0} cihazına gönderiliyor', [target.name]),
+      if (all) {
+        sendFilesAll(list);
+        Notifier.show(L('Bütün cihazlara gönderiliyor'), list.length == 1 ? list.first.split(RegExp(r'[\\/]')).last : L('{0} öğe', [list.length]),
+            always: true);
+        return;
+      }
+      sendFiles(target!, list, kasa: kasa);
+      Notifier.show(kasa ? L('{0} kasasına gönderiliyor', [target.name]) : L('{0} cihazına gönderiliyor', [target.name]),
           list.length == 1 ? list.first.split(RegExp(r'[\\/]')).last : L('{0} öğe', [list.length]),
           always: true);
     });
@@ -688,7 +731,7 @@ class Kopru extends ChangeNotifier {
       if (pendingSend.isNotEmpty) {
         await http
             .post(Uri.parse('http://127.0.0.1:$kPort/v1/local/files'),
-                headers: {'content-type': 'application/json'}, body: jsonEncode({'paths': pendingSend}))
+                headers: {'content-type': 'application/json'}, body: jsonEncode({'paths': pendingSend, if (pendingTo != null) 'to': pendingTo}))
             .timeout(const Duration(seconds: 5));
       } else {
         await http.get(Uri.parse('http://127.0.0.1:$kPort/v1/local/show')).timeout(const Duration(seconds: 2));
@@ -707,6 +750,7 @@ class Kopru extends ChangeNotifier {
 
   Future<void> _savePeers() async {
     await _writeSecret('peers', jsonEncode(peers.map((p) => p.toJson()).toList()));
+    if (Platform.isWindows) unawaited(_registerContextMenu());
   }
 
   void _addClip(String text, String from) {
@@ -921,7 +965,7 @@ class Kopru extends ChangeNotifier {
     if (path == '/v1/local/files' && req.method == 'POST') {
       final j = jsonDecode(utf8.decode(await _readAll(req, 1 << 20)));
       final paths = j is Map ? ((j['paths'] as List?) ?? const []).map((e) => e.toString()).toList() : <String>[];
-      final ok = await _sendFromShell(paths);
+      final ok = await _sendFromShell(paths, to: j is Map ? j['to']?.toString() : null);
       return await _replyJson(req, {'ok': ok});
     }
     if (path == '/v1/local/send' && req.method == 'POST') {
