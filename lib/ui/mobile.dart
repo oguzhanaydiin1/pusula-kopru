@@ -63,6 +63,7 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
         'iyi' => L('İyi'),
         'yardim' => L('YARDIM LAZIM'),
         'cevapsiz' => L('Sarsıntıdan sonra cevap vermedi'),
+        'zor' => L('ZOR DURUMDA olduğunu sessizce bildirdi'),
         _ => null,
       };
       if (st != null) Notifier.show('${o.name}: $st', o.detail?['adres']?.toString() ?? L('Deprem modu'), always: true);
@@ -167,6 +168,15 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
     if (s['action'] == 'deprem_soru') {
       // Sarsıntı bildiriminden: "İyi misin?"
       await openDepremAsk(context);
+      return;
+    }
+    // Simgeye uzun basınca çıkan kısayollar
+    if (s['action'] == 'deprem') {
+      await openDeprem(context);
+      return;
+    }
+    if (s['action'] == 'kasa') {
+      await openKasa(context);
       return;
     }
     final p = k.selected;

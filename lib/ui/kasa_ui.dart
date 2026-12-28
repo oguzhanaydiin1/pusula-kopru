@@ -5,6 +5,7 @@ import 'dart:ui' show FontFeature;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../core/deprem.dart';
 import '../core/kasa.dart';
 import '../core/models.dart';
 import '../core/native.dart';
@@ -85,6 +86,9 @@ class _KasaScreenState extends State<KasaScreen> {
                       if (v == 'auto') await _autoLock(context);
                       if (v == 'send' && context.mounted) await sendKasaTo(context, kasa.items);
                       if (v == 'phone' && context.mounted) await _phoneUnlock(context);
+                      if (v == 'zor' && context.mounted) {
+                        await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const KasaDuressScreen()));
+                      }
                       if (v == 'bio') {
                         if (kasa.bioOn) {
                           await kasa.disableBio();
@@ -96,19 +100,20 @@ class _KasaScreenState extends State<KasaScreen> {
                       }
                     },
                     itemBuilder: (_) => [
-                      if (Kopru.i.peers.isNotEmpty && kasa.items.isNotEmpty)
+                      if (!kasa.isDecoy && Kopru.i.peers.isNotEmpty && kasa.items.isNotEmpty)
                         PopupMenuItem(
                           value: 'send',
                           child: Text(Platform.isAndroid ? L('Bilgisayarın kasasıyla eşitle') : L('Telefonun kasasıyla eşitle'), style: oaBody(15)),
                         ),
-                      if (!Platform.isAndroid && Kopru.i.peers.any((p) => p.isPhone))
+                      if (!kasa.isDecoy && !Platform.isAndroid && Kopru.i.peers.any((p) => p.isPhone))
                         PopupMenuItem(
                           value: 'phone',
                           child: Text(kasa.phonePeerId != null ? L('Telefondan onaylamayı kapat') : L('Telefondan onaylayarak aç'), style: oaBody(15)),
                         ),
-                      if (Platform.isAndroid)
+                      if (!kasa.isDecoy && Platform.isAndroid)
                         PopupMenuItem(value: 'bio', child: Text(kasa.bioOn ? L('Parmak iziyle açmayı kapat') : L('Parmak iziyle aç'), style: oaBody(15))),
                       PopupMenuItem(value: 'pw', child: Text(L('Parolayı değiştir'), style: oaBody(15))),
+                      if (!kasa.isDecoy) PopupMenuItem(value: 'zor', child: Text(L('Zorlama parolası'), style: oaBody(15))),
                       PopupMenuItem(value: 'auto', child: Text(L('Otomatik kilit: {0} dk', [kasa.autoLockMinutes]), style: oaBody(15))),
                     ],
                   ),
@@ -863,4 +868,209 @@ String kasaStatus() {
   if (!k.exists) return L('Kurulmadı');
   if (!k.isOpen) return L('Kilitli');
   return L('Açık · {0} dosya', [k.items.length]);
+}
+
+
+// ---------------------------------------------------------------------------- zorlama parolası
+
+/// Biri seni kasayı açmaya zorlarsa: ikinci parola sahte kasayı açar ya da gerçek kasayı siler.
+/// Yalnız gerçek kasa açıkken görünür.
+class KasaDuressScreen extends StatefulWidget {
+  const KasaDuressScreen({super.key});
+
+  @override
+  State<KasaDuressScreen> createState() => _KasaDuressScreenState();
+}
+
+class _KasaDuressScreenState extends State<KasaDuressScreen> {
+  final kasa = Kasa.i;
+  final _pw = TextEditingController();
+  late String _mode = kasa.duressMode;
+  late bool _alert = kasa.duressOn ? kasa.duressAlert : Deprem.i.contacts.isNotEmpty;
+  bool _busy = false;
+  bool _show = false;
+
+  @override
+  void dispose() {
+    _pw.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_mode == 'sil') {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text(L('Gerçek kasa silinsin mi?')),
+          content: Text(L('Zorlama parolası girildiği an gerçek kasadaki bütün dosyalar kalıcı olarak silinir. Kurtarma kodu da işe yaramaz. Bu geri alınamaz.')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: Text(L('Vazgeç'))),
+            FilledButton(style: FilledButton.styleFrom(backgroundColor: Color(0xFFC2413B)), onPressed: () => Navigator.pop(c, true), child: Text(L('Anladım, böyle olsun'))),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    setState(() => _busy = true);
+    try {
+      await kasa.setDuress(_pw.text, mode: _mode, alert: _alert);
+      _pw.clear();
+      if (mounted) showSnack(context, L('Zorlama parolası kaydedildi'));
+    } on KasaError catch (e) {
+      if (mounted) showSnack(context, L(e.message));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _addDecoy() async {
+    final r = await FilePicker.platform.pickFiles(allowMultiple: true);
+    final paths = r?.files.map((f) => f.path).whereType<String>().toList() ?? const <String>[];
+    if (paths.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      await kasa.addDecoyFiles(paths);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _remove() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(L('Zorlama parolası kaldırılsın mı?')),
+        content: Text(L('Sahte kasadaki dosyalar da silinir. Gerçek kasana dokunulmaz.')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(L('Vazgeç'))),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(L('Kaldır'))),
+        ],
+      ),
+    );
+    if (ok == true) await kasa.disableDuress();
+    if (mounted) setState(() {});
+  }
+
+  Widget _radio(String v, String title, String sub, {Color? subColor}) => InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => setState(() => _mode = v),
+        child: Padding(
+          padding: EdgeInsets.symmetric(vertical: 10),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Radio<String>(value: v, groupValue: _mode, onChanged: (x) => setState(() => _mode = x!)),
+            SizedBox(width: 4),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(title, style: oaBody(15, weight: FontWeight.w600)),
+                SizedBox(height: 2),
+                Text(sub, style: oaBody(13, color: subColor ?? OA.muted, height: 1.45)),
+              ]),
+            ),
+          ]),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: kasa,
+      builder: (context, _) {
+        if (!kasa.isOpen || kasa.isDecoy) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) Navigator.of(context).maybePop();
+          });
+          return const Scaffold();
+        }
+        final on = kasa.duressOn;
+        return Scaffold(
+          appBar: AppBar(title: Text(L('Zorlama parolası'))),
+          body: SafeArea(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: 560),
+                child: ListView(padding: EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+                  Text(L('Biri seni kasayı açmaya zorlarsa gerçek parolan yerine bunu gir. Kasa açılmış gibi görünür; kimse farkı anlamaz.'),
+                      style: oaBody(14, color: OA.text2, height: 1.5)),
+                  if (on) ...[
+                    SizedBox(height: 12),
+                    OAChip(label: L('Kurulu · {0}', [kasa.duressMode == 'sil' ? L('gerçek kasayı siler') : L('sahte kasa açar')]), dot: OA.green),
+                  ],
+                  SizedBox(height: 16),
+                  TextField(
+                    controller: _pw,
+                    obscureText: !_show,
+                    decoration: InputDecoration(
+                      labelText: on ? L('Yeni zorlama parolası') : L('Zorlama parolası'),
+                      helperText: L('Gerçek parolandan farklı olmalı; kolay hatırlanır bir şey seç.'),
+                      suffixIcon: IconButton(
+                        tooltip: _show ? L('Gizle') : L('Göster'),
+                        onPressed: () => setState(() => _show = !_show),
+                        icon: Icon(_show ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                      ),
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  SizedBox(height: 18),
+                  Text(L('Girince ne olsun?'), style: oaBody(13, color: OA.muted, weight: FontWeight.w600)),
+                  SizedBox(height: 6),
+                  OACard(
+                    padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                    child: Column(children: [
+                      _radio('sahte', L('Sahte kasayı göster'), L('Önceden seçtiğin zararsız dosyalar görünür. Gerçek kasa yerinde, kilitli kalır.')),
+                      Divider(height: 1, color: OA.line),
+                      _radio('sil', L('Gerçek kasayı kalıcı olarak sil'), L('Geri alınamaz; kurtarma kodu da işe yaramaz. Ekranda boş bir kasa açılır.'),
+                          subColor: Color(0xFFF0A49E)),
+                    ]),
+                  ),
+                  if (Platform.isAndroid || Platform.environment['KOPRU_EKRAN_TEL'] == '1') ...[
+                  SizedBox(height: 12),
+                  OACard(
+                    padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                    child: CheckboxListTile(
+                      value: _alert,
+                      onChanged: Deprem.i.contacts.isEmpty ? null : (v) => setState(() => _alert = v == true),
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: Text(L('Acil durum kişilerime sessizce "zor durumdayım" ve konumumu gönder'), style: oaBody(14, height: 1.4)),
+                      subtitle: Deprem.i.contacts.isEmpty
+                          ? Text(L('Önce Deprem modunda acil durum kişisi ekle'), style: oaBody(12.5, color: OA.muted))
+                          : null,
+                    ),
+                  ),
+                  ],
+                  if (on && _mode == 'sahte') ...[
+                    SizedBox(height: 12),
+                    OACard(
+                      padding: EdgeInsets.all(4),
+                      child: ListTile(
+                        leading: Icon(Icons.folder_copy_outlined, color: OA.text2),
+                        title: Text(L('Sahte kasanın içeriği'), style: oaBody(15, weight: FontWeight.w600)),
+                        subtitle: Text(L('{0} dosya · zararsız şeyler koy: tarif, fatura, tatil fotoğrafı', [kasa.decoyCount]), style: oaBody(13, color: OA.muted)),
+                        trailing: TextButton(onPressed: _busy ? null : _addDecoy, child: Text(L('Ekle'))),
+                      ),
+                    ),
+                  ],
+                  SizedBox(height: 10),
+                  Text(L('Sahte kasadayken ayarlarda zorlama parolası hiç görünmez; telefonu inceleyen biri böyle bir ayar olduğunu anlayamaz.'),
+                      style: oaBody(12.5, color: OA.muted, height: 1.5)),
+                  SizedBox(height: 18),
+                  FilledButton(
+                    onPressed: _busy || _pw.text.length < 4 ? null : _save,
+                    style: FilledButton.styleFrom(minimumSize: Size(0, 52)),
+                    child: _busy
+                        ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                        : Text(on ? L('Kaydet') : L('Zorlama parolasını kur'), style: TextStyle(fontWeight: FontWeight.w700)),
+                  ),
+                  if (on) ...[
+                    SizedBox(height: 8),
+                    TextButton(onPressed: _busy ? null : _remove, child: Text(L('Zorlama parolasını kaldır'), style: TextStyle(color: Color(0xFFF0A49E)))),
+                  ],
+                ]),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 }

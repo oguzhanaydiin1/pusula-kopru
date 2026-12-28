@@ -30,6 +30,7 @@ String _statusText(String? s) => switch (s) {
       'iyi' => L('İyiyim'),
       'yardim' => L('Yardım lazım'),
       'cevapsiz' => L('Cevap vermedi'),
+      'zor' => L('Zor durumda'),
       'test' => L('Tatbikat'),
       _ => L('Haber yok'),
     };
@@ -38,6 +39,7 @@ Color _statusColor(String? s) => switch (s) {
       'iyi' => _green,
       'yardim' => _red,
       'cevapsiz' => OA.amber,
+      'zor' => _red,
       'test' => OA.text2,
       _ => OA.faint,
     };

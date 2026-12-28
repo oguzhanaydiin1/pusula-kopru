@@ -132,6 +132,17 @@ class Kasa extends ChangeNotifier {
   bool get exists => _head != null;
   bool get isOpen => _vmk != null;
 
+  /// Zorlama parolasıyla açılmış sahte kasa mı? (Arayüz bunu hiçbir yerde göstermez.)
+  bool _decoy = false;
+  bool get isDecoy => _decoy;
+
+  /// Zorlama ayarı (yalnız gerçek kasa açıkken bilinir)
+  Map<String, dynamic>? _duress;
+  bool get duressOn => !_decoy && _duress != null;
+  String get duressMode => (_duress?['m'] as String?) ?? 'sahte';
+  bool get duressAlert => _duress?['h'] == true;
+  int decoyCount = 0;
+
   Future<Directory> _root() async {
     if (_dir != null) return _dir!;
     final base = await getApplicationSupportDirectory();
@@ -141,9 +152,10 @@ class Kasa extends ChangeNotifier {
   }
 
   File _headFile(Directory d) => File('${d.path}${Platform.pathSeparator}kasa.json');
-  File _indexFile(Directory d) => File('${d.path}${Platform.pathSeparator}dizin.bin');
-  File _dataFile(Directory d, String id) =>
-      File('${d.path}${Platform.pathSeparator}d${Platform.pathSeparator}$id.bin');
+  // Sahte kasa (zorlama parolası) ayrı adlarla durur: dizinz.bin, dz/
+  File _indexFile(Directory d, [bool? decoy]) => File('${d.path}${Platform.pathSeparator}dizin${(decoy ?? _decoy) ? 'z' : ''}.bin');
+  File _dataFile(Directory d, String id, [bool? decoy]) =>
+      File('${d.path}${Platform.pathSeparator}${(decoy ?? _decoy) ? 'dz' : 'd'}${Platform.pathSeparator}$id.bin');
 
   Future<void> load() async {
     final d = await _root();
@@ -173,11 +185,15 @@ class Kasa extends ChangeNotifier {
       'rsalt': b64u(rsalt),
       'rwrap': b64u(await _wrap(rkek, vmk, _aadVmk)),
       'created': DateTime.now().millisecondsSinceEpoch,
+      ..._duressFiller(),
     };
     Directory('${d.path}${Platform.pathSeparator}d').createSync(recursive: true);
     await _writeAtomic(_headFile(d), utf8.encode(jsonEncode(head)));
+    await _ensureDecoyFiller();
     _head = head;
     _vmk = vmk;
+    _decoy = false;
+    _duress = null;
     items.clear();
     await _saveIndex();
     touch();
@@ -188,16 +204,32 @@ class Kasa extends ChangeNotifier {
   int get _m => ((_head!['kdf'] as Map)['m'] as num).toInt();
   int get _t => ((_head!['kdf'] as Map)['t'] as num).toInt();
 
-  /// Parolayla açar. Yanlışsa KasaError.
+  /// Parolayla açar. Yanlışsa KasaError. Zorlama parolası girilirse sahte kasa açılır (ve ayara göre
+  /// gerçek kasa silinir); dışarıdan bakan biri ikisini ayırt edemez.
   Future<void> unlock(String password) async {
     if (_head == null) await load();
     if (_head == null) throw const KasaError('Kasa yok');
+    final z = _head!['z'] as Map?;
+    // Süre ikisinde de aynı olsun diye iki anahtar da her seferinde türetilir
     final kek = await _deriveKek(password, b64uDecode(_head!['salt'] as String), _m, _t);
+    final zkek = z == null ? null : await _deriveKek(password, b64uDecode(z['s'] as String), _m, _t);
     try {
       _vmk = await _unwrap(kek, b64uDecode(_head!['wrap'] as String), _aadVmk);
+      _decoy = false;
     } on SecretBoxAuthenticationError {
-      throw const KasaError('Parola yanlış');
+      Map<String, dynamic>? zd;
+      if (zkek != null) {
+        try {
+          zd = jsonDecode(utf8.decode(await _unwrap(zkek, b64uDecode(z!['w'] as String), _aadDuress))) as Map<String, dynamic>;
+        } on SecretBoxAuthenticationError {
+          zd = null;
+        }
+      }
+      if (zd == null) throw const KasaError('Parola yanlış');
+      await _enterDecoy(zd);
+      return;
     }
+    await _afterRealUnlock();
     await _loadIndex();
     touch();
     notifyListeners();
@@ -214,7 +246,9 @@ class Kasa extends ChangeNotifier {
     } on SecretBoxAuthenticationError {
       throw const KasaError('Kurtarma kodu yanlış');
     }
+    _decoy = false;
     await _setPassword(newPassword);
+    await _afterRealUnlock();
     await _loadIndex();
     touch();
     notifyListeners();
@@ -222,6 +256,7 @@ class Kasa extends ChangeNotifier {
 
   Future<void> changePassword(String oldPassword, String newPassword) async {
     if (newPassword.length < 8) throw const KasaError('Parola en az 8 karakter olmalı');
+    if (_decoy) return _changeDecoyPassword(oldPassword, newPassword);
     final kek = await _deriveKek(oldPassword, b64uDecode(_head!['salt'] as String), _m, _t);
     try {
       await _unwrap(kek, b64uDecode(_head!['wrap'] as String), _aadVmk);
@@ -249,6 +284,7 @@ class Kasa extends ChangeNotifier {
   /// Parmak iziyle açmayı aç: kasa anahtarı Keystore'daki donanım anahtarıyla sarılır. Hata iletisi ya da null.
   Future<String?> enableBio() async {
     _need();
+    if (_decoy) return null;
     if (!await Native.bioAvailable()) return 'Bu telefonda parmak izi ya da yüz tanıma kurulu değil';
     final (blob, err) = await Native.bio(true, _vmk!);
     if (blob == null) return err == 'iptal' ? null : 'Parmak izi açılamadı';
@@ -280,7 +316,9 @@ class Kasa extends ChangeNotifier {
       return null;
     }
     _vmk = vmk;
+    _decoy = false;
     try {
+      await _afterRealUnlock();
       await _loadIndex();
     } catch (_) {
       lock();
@@ -302,6 +340,7 @@ class Kasa extends ChangeNotifier {
 
   Future<void> setPhoneKey(String peerId, List<int> k) async {
     _need();
+    if (_decoy) return;
     final head = Map<String, dynamic>.from(_head!)..['phone'] = {'p': peerId, 'w': b64u(await _wrap(k, _vmk!, _aadPhone))};
     await _writeAtomic(_headFile(await _root()), utf8.encode(jsonEncode(head)));
     _head = head;
@@ -320,6 +359,8 @@ class Kasa extends ChangeNotifier {
     if (ph == null) return 'Telefonla açma kurulu değil';
     try {
       _vmk = await _unwrap(k, b64uDecode(ph['w'] as String), _aadPhone);
+      _decoy = false;
+      await _afterRealUnlock();
       await _loadIndex();
     } catch (_) {
       lock();
@@ -330,11 +371,218 @@ class Kasa extends ChangeNotifier {
     return null;
   }
 
+  // ---------------------------------------------------------------- zorlama parolası
+  //
+  // Başlıkta her zaman 'z' (zorlama parolasıyla sarılmış ayar) ve 'zr' (aynı ayar, gerçek anahtarla
+  // sarılı) alanları bulunur; kurulu değilken içleri rastgeledir. Böylece dosyalara bakan biri
+  // zorlama parolası olup olmadığını anlayamaz. Ayarın kendisi ({k: sahte anahtar, m: 'sahte'|'sil',
+  // h: sessiz haber}) yalnız zorlama parolasıyla açılır.
+
+  static List<int> get _aadDuress => utf8.encode('kopru-kasa-zorlama-1');
+  static List<int> get _aadDecoyKey => utf8.encode('kopru-kasa-sahte-1');
+
+  static Map<String, dynamic> _duressFiller() => {
+        'z': {'s': b64u(randomBytes(16)), 'w': b64u(randomBytes(16 + 12 + 140))},
+        'zr': b64u(randomBytes(12 + 80 + 16)),
+      };
+
+  /// Gerçek kasa açılınca: eski başlıklara dolgu ekle, zorlama ayarını (varsa) gerçek anahtarla oku.
+  Future<void> _afterRealUnlock() async {
+    if (_head!['z'] == null || _head!['zr'] == null) {
+      final head = Map<String, dynamic>.from(_head!)..addAll(_duressFiller());
+      await _writeAtomic(_headFile(await _root()), utf8.encode(jsonEncode(head)));
+      _head = head;
+    }
+    await _ensureDecoyFiller();
+    _duress = null;
+    decoyCount = 0;
+    final zr = _head!['zr'];
+    if (zr is String) {
+      try {
+        final k = await _key('zorlama');
+        _duress = jsonDecode(utf8.decode(await _unwrap(k, b64uDecode(zr), _aadDecoyKey))) as Map<String, dynamic>;
+        decoyCount = await _countDecoy();
+      } catch (_) {
+        _duress = null;
+      }
+    }
+  }
+
+  /// Sahte kasa dizini kurulu olmasa da diskte durur (rastgele dolgu); dz/ klasörü de hep vardır.
+  Future<void> _ensureDecoyFiller() async {
+    final d = await _root();
+    Directory('${d.path}${Platform.pathSeparator}dz').createSync(recursive: true);
+    final f = _indexFile(d, true);
+    if (!f.existsSync()) await _writeAtomic(f, randomBytes(12 + 2 + 16));
+  }
+
+  Future<int> _countDecoy() async {
+    final f = _indexFile(await _root(), true);
+    if (!f.existsSync() || _duress == null) return 0;
+    try {
+      final k = await _hkdf(b64uDecode(_duress!['k'] as String), 'kopru-kasa-dizin');
+      final list = jsonDecode(utf8.decode(await _unwrap(k, f.readAsBytesSync(), utf8.encode('dizin')))) as List;
+      return list.length;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// Zorlama parolasını kur ya da değiştir. [mode]: 'sahte' (sahte kasa) ya da 'sil' (gerçek kasayı sil).
+  Future<void> setDuress(String password, {required String mode, required bool alert}) async {
+    _need();
+    if (_decoy) throw const KasaError('Kasa kilitli');
+    if (password.length < 4) throw const KasaError('Zorlama parolası en az 4 karakter olmalı');
+    // Gerçek parolayla aynı olamaz
+    final kek = await _deriveKek(password, b64uDecode(_head!['salt'] as String), _m, _t);
+    try {
+      await _unwrap(kek, b64uDecode(_head!['wrap'] as String), _aadVmk);
+      throw const KasaError('Zorlama parolası kasa parolanla aynı olamaz');
+    } on SecretBoxAuthenticationError {
+      // farklı: iyi
+    }
+    final fresh = _duress == null;
+    final dk = _duress?['k'] as String? ?? b64u(randomBytes(32));
+    final cfg = <String, dynamic>{'k': dk, 'm': mode == 'sil' ? 'sil' : 'sahte', 'h': alert};
+    if (fresh) await _saveIndexWith(b64uDecode(dk), const [], true);
+    await _writeDuress(password, cfg);
+    decoyCount = await _countDecoy();
+    notifyListeners();
+  }
+
+  /// Ayarı değiştir (parolayı bilmeden: yalnız mod ve haber). Parola gerekirse setDuress kullanılır.
+  Future<void> _writeDuress(String password, Map<String, dynamic> cfg) async {
+    final zsalt = randomBytes(16);
+    final zkek = await _deriveKek(password, zsalt, kKasaArgonMemoryKiB, kKasaArgonIterations);
+    final plain = utf8.encode(jsonEncode(cfg));
+    // Dolguyla aynı boyda dursun (140 bayta tamamla)
+    final padded = [...plain, for (var i = plain.length; i < 140; i++) 0x20];
+    final head = Map<String, dynamic>.from(_head!)
+      ..['z'] = {'s': b64u(zsalt), 'w': b64u(await _wrap(zkek, padded, _aadDuress))}
+      ..['zr'] = b64u(await _wrap(await _key('zorlama'), [...plain, for (var i = plain.length; i < 80; i++) 0x20], _aadDecoyKey));
+    await _writeAtomic(_headFile(await _root()), utf8.encode(jsonEncode(head)));
+    _head = head;
+    _duress = cfg;
+  }
+
+  /// Zorlama parolasını kaldır; sahte kasanın dosyaları da silinir.
+  Future<void> disableDuress() async {
+    _need();
+    if (_decoy) return;
+    final head = Map<String, dynamic>.from(_head!)..addAll(_duressFiller());
+    final d = await _root();
+    await _writeAtomic(_headFile(d), utf8.encode(jsonEncode(head)));
+    _head = head;
+    _duress = null;
+    decoyCount = 0;
+    try {
+      _indexFile(d, true).deleteSync();
+    } catch (_) {}
+    try {
+      Directory('${d.path}${Platform.pathSeparator}dz').deleteSync(recursive: true);
+    } catch (_) {}
+    await _ensureDecoyFiller();
+    notifyListeners();
+  }
+
+  /// Gerçek kasa açıkken sahte kasaya dosya ekle.
+  Future<void> addDecoyFiles(List<String> paths) async {
+    _need();
+    if (_duress == null || _decoy) return;
+    final real = _vmk!;
+    final realItems = List<KasaItem>.from(items);
+    _vmk = Uint8List.fromList(b64uDecode(_duress!['k'] as String));
+    _decoy = true;
+    try {
+      await _loadIndex();
+      for (final p in paths) {
+        await addFile(p);
+      }
+      decoyCount = items.length;
+    } finally {
+      _vmk = real;
+      _decoy = false;
+      items
+        ..clear()
+        ..addAll(realItems);
+      notifyListeners();
+    }
+  }
+
+  Future<void> _saveIndexWith(List<int> key, List<KasaItem> list, bool decoy) async {
+    final k = await _hkdf(key, 'kopru-kasa-dizin');
+    final data = await _wrap(k, utf8.encode(jsonEncode([for (final x in list) x.toJson()])), utf8.encode('dizin'));
+    final d = await _root();
+    Directory('${d.path}${Platform.pathSeparator}${decoy ? 'dz' : 'd'}').createSync(recursive: true);
+    await _writeAtomic(_indexFile(d, decoy), data);
+  }
+
+  /// Zorlama parolası girildi: ayara göre gerçek kasayı sil, sahte kasayı aç, gerekirse sessizce haber ver.
+  Future<void> _enterDecoy(Map<String, dynamic> cfg) async {
+    final d = await _root();
+    if (cfg['m'] == 'sil') {
+      // Gerçek anahtarın bütün sarmalarını rastgeleyle değiştir: dosyalar bir daha açılamaz
+      final head = Map<String, dynamic>.from(_head!)
+        ..['wrap'] = b64u(randomBytes(32 + 12 + 16))
+        ..['rwrap'] = b64u(randomBytes(32 + 12 + 16))
+        ..remove('bio')
+        ..remove('phone')
+        ..['zr'] = b64u(randomBytes(12 + 80 + 16));
+      await _writeAtomic(_headFile(d), utf8.encode(jsonEncode(head)));
+      _head = head;
+      if (Platform.isAndroid) {
+        try {
+          await Native.bioRemove();
+        } catch (_) {}
+      }
+      try {
+        _indexFile(d, false).deleteSync();
+      } catch (_) {}
+      try {
+        Directory('${d.path}${Platform.pathSeparator}d').deleteSync(recursive: true);
+      } catch (_) {}
+      Directory('${d.path}${Platform.pathSeparator}d').createSync(recursive: true);
+      await _writeAtomic(_indexFile(d, false), randomBytes(12 + 2 + 16));
+    }
+    _vmk = Uint8List.fromList(b64uDecode(cfg['k'] as String));
+    _decoy = true;
+    _duress = null;
+    if (!_indexFile(d, true).existsSync()) await _saveIndexWith(_vmk!, const [], true);
+    await _loadIndex();
+    touch();
+    notifyListeners();
+    if (cfg['h'] == true) onDuress?.call();
+  }
+
+  /// Sahte kasadayken "parola değiştir": zorlama parolası değişir (gerçek kasaya dokunulmaz).
+  Future<void> _changeDecoyPassword(String oldPassword, String newPassword) async {
+    final z = _head!['z'] as Map;
+    final zkek = await _deriveKek(oldPassword, b64uDecode(z['s'] as String), _m, _t);
+    Map<String, dynamic> cfg;
+    try {
+      cfg = jsonDecode(utf8.decode(await _unwrap(zkek, b64uDecode(z['w'] as String), _aadDuress))) as Map<String, dynamic>;
+    } on SecretBoxAuthenticationError {
+      throw const KasaError('Eski parola yanlış');
+    }
+    final zsalt = randomBytes(16);
+    final nkek = await _deriveKek(newPassword, zsalt, kKasaArgonMemoryKiB, kKasaArgonIterations);
+    final plain = utf8.encode(jsonEncode(cfg));
+    final padded = [...plain, for (var i = plain.length; i < 140; i++) 0x20];
+    final head = Map<String, dynamic>.from(_head!)..['z'] = {'s': b64u(zsalt), 'w': b64u(await _wrap(nkek, padded, _aadDuress))};
+    await _writeAtomic(_headFile(await _root()), utf8.encode(jsonEncode(head)));
+    _head = head;
+  }
+
+  /// Zorlama parolası girildi ve "sessizce haber ver" açık: uygulama burada acil kişilere bildirir.
+  void Function()? onDuress;
+
   /// Kilitle: anahtarı bellekten sil, açılmış geçici kopyaları sil.
   void lock() {
     final v = _vmk;
     if (v != null) v.fillRange(0, v.length, 0);
     _vmk = null;
+    _decoy = false;
+    _duress = null;
     items.clear();
     _autoLock?.cancel();
     lockAt = null;

@@ -16,6 +16,26 @@ class MainActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
         NativeBridge.setActivity(this)
         handleIntent(intent)
+        installShortcuts()
+    }
+
+    /** Simgeye uzun basınca: Deprem modu, Belge tara, Kasa (ana ekran değişmez) */
+    private fun installShortcuts() {
+        if (android.os.Build.VERSION.SDK_INT < 25) return
+        try {
+            val sm = getSystemService(android.content.pm.ShortcutManager::class.java) ?: return
+            fun sc(id: String, tr: String, en: String, icon: Int) = android.content.pm.ShortcutInfo.Builder(this, id)
+                .setShortLabel(NativeBridge.t(this, tr, en))
+                .setIcon(android.graphics.drawable.Icon.createWithResource(this, icon))
+                .setIntent(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_VIEW)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra("kopru_action", id))
+                .build()
+            sm.dynamicShortcuts = listOf(
+                sc("deprem", "Deprem modu", "Earthquake mode", android.R.drawable.ic_dialog_alert),
+                sc("tara", "Belge tara", "Scan document", android.R.drawable.ic_menu_camera),
+                sc("kasa", "Kasa", "Vault", android.R.drawable.ic_lock_lock),
+            )
+        } catch (_: Exception) {}
     }
 
     override fun getCachedEngineId(): String = KopruEngine.ID

@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'crypto.dart';
 import 'deprem.dart';
+import 'kasa.dart';
 import 'native.dart';
 
 /// Deprem modunun Android tarafı: Nearby ağı, enkaz altı işareti, sarsıntı ve "İyi misin?" sayacı.
@@ -44,6 +45,7 @@ class DepremCtl implements DepremLink {
     if (!_hooked) {
       _hooked = true;
       Native.onMesh = _onMesh;
+      Kasa.i.onDuress = () => unawaited(duressAlert());
     }
     if (d.autoOnShake) await Native.shakeWatch(true);
     if (d.active) await start();
@@ -58,6 +60,23 @@ class DepremCtl implements DepremLink {
 
   Timer? _net;
   int _tick = 0;
+
+  /// Kasa zorlama parolasıyla açıldı: acil kişilere sessizce "zor durumdayım" ve konum.
+  /// Ekranda hiçbir iz bırakmaz (kendi durumun değişmez); internet varsa hemen, yoksa ağ üzerinden gider.
+  Future<void> duressAlert() async {
+    if (d.contacts.isEmpty) return;
+    Map<String, dynamic>? loc;
+    try {
+      if (await Native.locationPermission()) {
+        final l = await Native.locate().timeout(const Duration(seconds: 20));
+        if (l != null && l['lat'] != null) {
+          loc = {'konum': [(l['lat'] as num).toDouble(), (l['lon'] as num).toDouble()], if (l['acc'] != null) 'dogruluk': (l['acc'] as num).round()};
+        }
+      }
+    } catch (_) {}
+    await d.report('zor', detail: loc, publicCall: false, silent: true);
+    await d.syncInternet();
+  }
 
   void _onMesh(Map<String, dynamic> m) {
     final id = m['id']?.toString() ?? '';
